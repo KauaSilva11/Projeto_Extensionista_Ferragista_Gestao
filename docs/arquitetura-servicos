@@ -80,7 +80,7 @@ Formato inicial confirmado para o pedido enviado pelo frontend ao Gateway:
 
 | Operação | Método e caminho | Serviço chamado | Dados principais |
 |---|---|---|---|
-| Criar venda | POST /api/sales | Gateway → Sales | Lista de itens com produtoId e quantidade; o cliente não informa preço. |
+| Criar venda | POST /api/v1/sales | Gateway → Sales | Lista de itens com produtoId e quantidade; o cliente não informa preço. |
 | Validar e baixar estoque | POST /internal/stock/sales | Sales → Product/Stock | Recebe saleId e todos os itens. Confere o conjunto e só baixa se todos tiverem estoque; em caso de insuficiência, não baixa nenhum. Na confirmação, retorna os preços atuais. |
 | Registrar receita | POST /internal/financial/revenues | Sales → Financial | Recebe saleId e valor total calculado por Sales; registra data/hora ao receber e evita duplicar receita para o mesmo saleId. |
 | Compensar estoque | POST /internal/stock/sales/{saleId}/compensation | Sales → Product/Stock | Recebe saleId; usa o registro da baixa para restaurar as quantidades uma única vez. Reenvios não duplicam a reposição.
@@ -104,11 +104,15 @@ Regra confirmada para compensação: Product/Stock mantém o registro da baixa a
 | Estoque insuficiente | 409 Conflict; tentativa marcada como REJEITADA e nenhum item é baixado. |
 | Serviço necessário indisponível | 503 Service Unavailable. Se a receita falhar e a compensação funcionar, a resposta informa estado CANCELADA. Se a compensação falhar ou o resultado do estoque não puder ser confirmado, informa PENDENTE_RECONCILIACAO e o saleId. |
 
-Formato comum confirmado para erros (saleId e detalhes são opcionais quando não se aplicarem):
+Formato comum de erros, o mesmo definido em `padrao-dos-servicos.md`: `timestamp`, `status`, `code`, `message` e `path`. Os campos `saleId`, `estado` e `detalhes` são adicionais e opcionais; aparecem somente quando se aplicam (por exemplo, em erros de venda).
 
+```json
 {
-  "codigo": "ESTOQUE_INSUFICIENTE",
-  "mensagem": "Não há estoque suficiente para concluir a venda.",
+  "timestamp": "2026-12-01T18:30:00-03:00",
+  "status": 409,
+  "code": "INSUFFICIENT_STOCK",
+  "message": "Não há estoque suficiente para concluir a venda.",
+  "path": "/api/v1/sales",
   "saleId": "uuid-da-venda",
   "detalhes": [
     {
@@ -118,8 +122,9 @@ Formato comum confirmado para erros (saleId e detalhes são opcionais quando nã
     }
   ]
 }
+```
 
-Para uma venda pendente de reconciliação, a resposta também inclui o estado da venda.
+Para uma venda pendente de reconciliação ou cancelada, a resposta também inclui o campo `estado` (por exemplo, `PENDENTE_RECONCILIACAO`) e o `saleId`.
 
 ## 7. Tratamento de falhas e consistência
 
@@ -148,7 +153,7 @@ sequenceDiagram
     participant Fin as Financial Service
 
     Usuario->>Front: Confirma venda
-    Front->>GW: POST /api/sales + JWT
+    Front->>GW: POST /api/v1/sales + JWT
     GW->>Sales: Encaminha requisição
     Sales->>Sales: Cria venda PENDENTE (saleId)
     Sales->>Stock: Validar e baixar estoque (saleId)
@@ -198,9 +203,36 @@ sequenceDiagram
 - Estados considerados: PENDENTE, CONCLUIDA, CANCELADA, REJEITADA e PENDENTE_RECONCILIACAO.
 - Falha ou timeout sem confirmação da operação de estoque, ou falha da compensação, requer reconciliação manual pelo saleId; não há reconciliação automática no MVP.
 - Chamadas internas encaminham o JWT do usuário, que cada serviço valida; apenas o Gateway é acessível ao frontend.
-- Caminhos REST iniciais: POST /api/sales; POST /internal/stock/sales; POST /internal/financial/revenues; POST /internal/stock/sales/{saleId}/compensation. Rotas internas são acessíveis apenas pela rede dos serviços.
+- Caminhos REST iniciais: POST /api/v1/sales; POST /internal/stock/sales; POST /internal/financial/revenues; POST /internal/stock/sales/{saleId}/compensation. Rotas internas são acessíveis apenas pela rede dos serviços.
 - Respostas HTTP e formato comum dos erros conforme definidos na seção 6.
 
 
 
 
+
+## 11. API Gateway: localização, portas e rotas
+
+Decisões registradas para a issue #15.
+
+- **Localização:** `services/api-gateway/`. Stack: Java 21, Maven, Spring Boot 4.2.0 e Spring Cloud 2026.0.0 (Spring Cloud Gateway).
+- **Portas locais:** Gateway `8080`; Auth `8081`; Product/Stock `8082`; Sales `8083`; Financial `8084`.
+- **URLs dos serviços** (variáveis de ambiente; os valores abaixo são os padrões locais):
+
+| Variável | Valor local |
+|---|---|
+| `AUTH_SERVICE_URL` | `http://localhost:8081` |
+| `PRODUCT_STOCK_SERVICE_URL` | `http://localhost:8082` |
+| `SALES_SERVICE_URL` | `http://localhost:8083` |
+| `FINANCIAL_SERVICE_URL` | `http://localhost:8084` |
+
+- **Rotas públicas do Gateway** (o caminho é repassado sem alteração ao serviço):
+
+| Caminho | Serviço |
+|---|---|
+| `/api/v1/auth/**` | Auth/Users |
+| `/api/v1/products/**` e `/api/v1/stock/**` | Product/Stock |
+| `/api/v1/sales/**` | Sales |
+| `/api/v1/financial/**` | Financial |
+
+- As rotas `/internal/**` não são expostas pelo Gateway; só são acessíveis na rede interna entre serviços.
+- O Gateway apenas encaminha as requisições, inclusive o cabeçalho `Authorization`. A validação do JWT e as permissões continuam nos serviços.

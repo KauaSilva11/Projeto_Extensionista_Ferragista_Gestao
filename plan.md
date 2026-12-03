@@ -9,6 +9,7 @@ Entregar o MVP descrito em `docs/requisitos.md` e `docs/regras-de-negocio.md`, r
 - PostgreSQL Compose e script de criação dos quatro bancos lógicos estão no repositório.
 - Frontend contém apenas o scaffold padrão do Vite.
 - Auth, Product/Stock, Sales e Financial contêm apenas READMEs; código dos serviços ainda não começou.
+- API Gateway: estrutura inicial executável em `services/api-gateway/` (issue #15), com rotas configuráveis por variáveis de ambiente.
 
 ## Stack
 Java 21, Spring Boot, Maven, Spring Cloud Gateway, React, TypeScript, Vite, PostgreSQL, JWT e APIs REST com JSON.
@@ -19,11 +20,10 @@ Java 21, Spring Boot, Maven, Spring Cloud Gateway, React, TypeScript, Vite, Post
 3. **Product/Stock:** CRUD de produtos; operação interna que valida todos os itens e baixa estoque; compensação idempotente por `saleId`.
 4. **Financial:** receitas, despesas e pagamento; fluxo de caixa e relatórios com acesso restrito ao proprietário.
 5. **Sales:** coordenar estoque e financeiro, guardar preços históricos e tratar cancelamento/reconciliação. Depende dos contratos dos serviços de estoque e financeiro.
-6. **Gateway e frontend:** definir a localização do Gateway, configurar as rotas e implementar as telas usando os contratos dos serviços.
+6. **Gateway e frontend:** a estrutura do Gateway está em `services/api-gateway/` (issue #15); ajustar as rotas conforme os serviços forem implementados e implementar as telas usando os contratos dos serviços.
 7. **Integração:** percorrer os fluxos do MVP e atualizar a documentação de operação.
 
 ## Pendências de implementação
-- Definir a localização do API Gateway na árvore do repositório.
 - Definir como o primeiro usuário proprietário será criado.
 - Especificar as rotas REST de receitas manuais, despesas, pagamentos, fluxo de caixa e relatórios ao iniciar o Financial Service.
 

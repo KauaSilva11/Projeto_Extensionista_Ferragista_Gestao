@@ -1,0 +1,14 @@
+spring:
+  application:
+    name: sales-service
+  datasource:
+    url: jdbc:postgresql://${SALES_DB_HOST:localhost}:${SALES_DB_PORT:5432}/${SALES_DB_NAME:ferragista_vendas}
+    username: ${SALES_DB_USERNAME}
+    password: ${SALES_DB_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+
+server:
+  port: ${SALES_SERVER_PORT:8083}

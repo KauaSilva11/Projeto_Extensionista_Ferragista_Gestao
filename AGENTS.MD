@@ -1,24 +1,24 @@
-# Instruções gerais do projeto
+# Instruções do projeto
 
-## Contexto
-Sistema de gestão financeira para uma ferragista, desenvolvido como projeto extensionista. Consulte os documentos em `docs/` antes de propor ou implementar mudanças.
+## Fonte da verdade
+- Antes de implementar requisitos ou arquitetura, consulte `docs/requisitos.md`, `docs/regras-de-negocio.md` e o documento de arquitetura em `docs/arquitetura-servicos`.
+- Se este arquivo, o plano ou uma solicitação contradisser esses documentos, sinalize a divergência e peça uma decisão antes de codificar.
+- Não presuma que pastas ou READMEs iniciais significam que endpoints ou regras já existem.
 
-## Decisões atuais
-- Backend: Java 21, Spring Boot e Maven.
-- Frontend: React, TypeScript e Vite.
-- Banco: PostgreSQL, com uma instância local e quatro bancos lógicos.
-- Comunicação entre serviços: APIs REST síncronas com JSON.
-- Metodologia de trabalho: Scrum.
-- Auth Service será o serviço piloto para validar o padrão técnico.
+## Arquitetura e dados
+- Stack acordada: Java 21, Spring Boot, Maven, Spring Cloud Gateway, React, TypeScript, Vite, PostgreSQL e JWT.
+- Mantenha as responsabilidades dos serviços e os contratos REST definidos na arquitetura.
+- Cada serviço acessa somente seu próprio banco lógico; não leia nem altere diretamente tabelas de outro serviço.
+- Aplique autenticação e autorização no backend e nas rotas. Funcionários não podem acessar fluxo de caixa nem relatórios financeiros.
+- Venda só pode ser concluída após validar o estoque; a conclusão atualiza o estoque e registra a receita conforme a arquitetura.
+- Conte despesas como saída do caixa somente após pagamento.
+- Não acrescente funcionalidades fora do MVP sem aprovação registrada.
 
-## Regras para alterações
-- Trabalhe apenas na tarefa solicitada e nos arquivos necessários para concluí-la.
-- Não invente requisitos nem altere decisões do grupo. Registre dúvidas como pendências.
-- Preserve a separação de responsabilidades entre os serviços.
-- Não inclua senhas, tokens ou outros segredos no Git.
-- Não declare uma tarefa concluída sem verificar os critérios de conclusão da issue.
-- Explique mudanças relevantes e indique o que precisa de revisão humana.
-- Antes de integrar mudanças, abra um Pull Request e solicite revisão de outro integrante.
+## Git e configuração
+- Não versione credenciais, arquivos `.env` ou segredos. Use `.env.example` sem valores reais.
+- Trabalhe em branch própria e proponha alterações por Pull Request para `main`; respeite a proteção da branch e a revisão por outro integrante.
+- Preserve os padrões já usados no serviço ou módulo ao qual a tarefa pertence.
 
-## Limites do MVP
-Implemente somente o que estiver confirmado nos documentos do projeto e nas issues. Se houver conflito ou lacuna, registre a dúvida para o grupo antes de decidir.
+## Metodologia e serviço piloto
+- Scrum é a metodologia de referência para formalizar e acompanhar o projeto. O grupo pode adaptar as cerimônias ao contexto, sem precisar seguir todas integralmente.
+- O Auth Service é o serviço piloto para validar o padrão técnico antes de replicá-lo nos demais serviços.

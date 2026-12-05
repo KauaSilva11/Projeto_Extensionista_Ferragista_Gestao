@@ -1,0 +1,14 @@
+spring:
+  application:
+    name: financial-service
+  datasource:
+    url: jdbc:postgresql://${FINANCIAL_DB_HOST:localhost}:${FINANCIAL_DB_PORT:5432}/${FINANCIAL_DB_NAME:ferragista_financeiro}
+    username: ${FINANCIAL_DB_USERNAME}
+    password: ${FINANCIAL_DB_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+
+server:
+  port: ${FINANCIAL_SERVER_PORT:8084}

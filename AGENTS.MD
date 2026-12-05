@@ -18,3 +18,7 @@
 - Não versione credenciais, arquivos `.env` ou segredos. Use `.env.example` sem valores reais.
 - Trabalhe em branch própria e proponha alterações por Pull Request para `main`; respeite a proteção da branch e a revisão por outro integrante.
 - Preserve os padrões já usados no serviço ou módulo ao qual a tarefa pertence.
+
+## Metodologia e serviço piloto
+- Scrum é a metodologia de referência para formalizar e acompanhar o projeto. O grupo pode adaptar as cerimônias ao contexto, sem precisar seguir todas integralmente.
+- O Auth Service é o serviço piloto para validar o padrão técnico antes de replicá-lo nos demais serviços.

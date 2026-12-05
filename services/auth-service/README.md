@@ -24,6 +24,16 @@ A configuração fica em `src/main/resources/application.yml` e usa variáveis d
 
 Use o usuário e a senha definidos no `.env` local de `infrastructure/postgres/`. Não versione credenciais.
 
+## Banco de dados
+
+O serviço não cria o schema (`ddl-auto: none`). Antes de usar a tabela `users`, execute uma vez o script no banco `ferragista_auth`, a partir de `services/auth-service`:
+
+```powershell
+psql -h localhost -U <usuario> -d ferragista_auth -f db/001_create_users.sql
+```
+
+O script usa `CREATE TABLE IF NOT EXISTS` e pode ser reexecutado.
+
 ## Compilar e testar
 
 Na pasta `services/auth-service`:

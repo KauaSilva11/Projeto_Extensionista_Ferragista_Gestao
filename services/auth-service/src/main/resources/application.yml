@@ -10,5 +10,9 @@ spring:
       ddl-auto: none
     open-in-view: false
 
+jwt:
+  secret: ${JWT_SECRET}
+  expiration-minutes: ${JWT_EXPIRATION_MINUTES:60}
+
 server:
   port: ${AUTH_SERVER_PORT:8081}

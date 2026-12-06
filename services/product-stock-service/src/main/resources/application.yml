@@ -9,3 +9,6 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: none
+
+server:
+  port: ${PRODUCT_STOCK_SERVER_PORT:8082}

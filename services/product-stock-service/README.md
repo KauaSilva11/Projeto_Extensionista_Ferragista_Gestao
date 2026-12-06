@@ -21,6 +21,7 @@ O serviço lê a conexão com o banco das variáveis de ambiente abaixo, sem val
 | `DB_URL` | URL JDBC, por exemplo `jdbc:postgresql://localhost:5432/ferragista_estoque` |
 | `DB_USERNAME` | Usuário do PostgreSQL |
 | `DB_PASSWORD` | Senha do PostgreSQL |
+| `PRODUCT_STOCK_SERVER_PORT` | Porta HTTP do serviço (opcional; padrão `8082`) |
 
 O arquivo `.env.example` lista as variáveis sem valores reais. O Spring Boot não carrega arquivos `.env` por conta própria; defina as variáveis no terminal antes de iniciar. Não versione credenciais.
 
@@ -48,4 +49,4 @@ Os testes não precisam de banco em execução.
 .\mvnw.cmd spring-boot:run
 ```
 
-O serviço escuta na porta padrão `8080` do Spring Boot. A inicialização falha se o PostgreSQL não estiver acessível ou se as variáveis não estiverem definidas.
+O serviço escuta na porta `8082`, definida na arquitetura (variável `PRODUCT_STOCK_SERVER_PORT`). A inicialização falha se o PostgreSQL não estiver acessível ou se as variáveis não estiverem definidas.

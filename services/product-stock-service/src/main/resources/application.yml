@@ -10,5 +10,8 @@ spring:
     hibernate:
       ddl-auto: none
 
+jwt:
+  secret: ${JWT_SECRET}
+
 server:
   port: ${PRODUCT_STOCK_SERVER_PORT:8082}

@@ -236,3 +236,117 @@ Decisões registradas para a issue #15.
 
 - As rotas `/internal/**` não são expostas pelo Gateway; só são acessíveis na rede interna entre serviços.
 - O Gateway apenas encaminha as requisições, inclusive o cabeçalho `Authorization`. A validação do JWT e as permissões continuam nos serviços.
+
+
+
+## 12. Auth/Users Service: contratos e regras do MVP
+
+Decisões registradas na implementação da issue #16 e validadas no Auth Service (`services/auth-service/`). O Auth é o serviço piloto: os demais serviços devem seguir as convenções abaixo.
+
+### 12.1 Rotas
+
+Rotas públicas expostas pelo Gateway em `/api/v1/auth/**`. Corpo e resposta em JSON.
+
+| Operação | Rota | Autenticação |
+|---|---|---|
+| Cadastrar usuário | `POST /api/v1/auth/register` | Ver seção 12.2 |
+| Entrar | `POST /api/v1/auth/login` | Não |
+
+**Requisição de cadastro**
+
+| Campo | Regra |
+|---|---|
+| `name` | Obrigatório, não pode ficar em branco, até 255 caracteres. |
+| `email` | Obrigatório, formato de e-mail válido, até 255 caracteres. |
+| `password` | Obrigatório, de 8 a 72 caracteres (e no máximo 72 bytes em UTF-8). |
+
+Não existe campo de perfil. O perfil do novo usuário é sempre definido pelo serviço.
+
+**Resposta de cadastro:** `201 Created` com `id`, `name`, `email`, `role` (`PROPRIETARIO` ou `FUNCIONARIO`), `active` e `createdAt`. A resposta nunca contém a senha nem o hash.
+
+**Requisição de login:** `email` e `password`, ambos obrigatórios.
+
+**Resposta de login:** `200 OK` com `accessToken` (o JWT) e `tokenType` com o valor `Bearer`. O cliente envia o token em `Authorization: Bearer <token>`.
+
+### 12.2 Quem pode cadastrar
+
+- **Primeiro cadastro:** enquanto não existir nenhum usuário, o endpoint é público e cria o único `PROPRIETARIO`.
+- **Demais cadastros:** exigem `Authorization: Bearer <token>` de um proprietário. O serviço confere no próprio banco que o proprietário do token existe e está ativo. O usuário criado é sempre `FUNCIONARIO`.
+- Sem token ou com token inválido ou expirado: `401`. Token de funcionário: `403`.
+- O banco garante no máximo um `PROPRIETARIO` (índice único parcial, script `002`). Isso evita dois proprietários caso dois primeiros cadastros cheguem ao mesmo tempo.
+- Este MVP não tem rota para listar, editar, ativar ou desativar usuários, nem para criar outro proprietário.
+- Risco conhecido: com o banco vazio, qualquer chamada ao endpoint cria o proprietário. Crie o proprietário logo após preparar um ambiente novo.
+
+### 12.3 E-mail e senha
+
+- O e-mail é normalizado (espaços nas pontas removidos e letras minúsculas) ao cadastrar e ao fazer login. Ele é único; um e-mail já cadastrado retorna `409`. O banco reforça a regra com índice único e `CHECK` de minúsculas.
+- A senha é guardada somente como hash BCrypt (`spring-security-crypto`, `BCryptPasswordEncoder`). Não há outras regras de complexidade além do tamanho.
+- Credencial inválida, e-mail inexistente e usuário inativo retornam o mesmo `401` com a mensagem "Credenciais inválidas.", para não revelar se o e-mail existe.
+
+### 12.4 JWT
+
+| Item | Definição |
+|---|---|
+| Algoritmo | HS256 (biblioteca Nimbus JOSE JWT). |
+| Chave | Variável de ambiente `JWT_SECRET`, obrigatória, com pelo menos 32 bytes. O serviço não inicia sem ela. Nunca versionar. |
+| Validade | `JWT_EXPIRATION_MINUTES`, em minutos, maior que zero. Padrão: 60. |
+| Claims | `sub` (UUID do usuário), `email`, `role` (`PROPRIETARIO` ou `FUNCIONARIO`), `iat` e `exp`. |
+
+Orientação para os demais serviços: validar o token com a mesma `JWT_SECRET`, aceitar somente HS256, rejeitar token expirado ou com assinatura inválida e usar `sub` e `role` para autorização. Cada serviço aplica as próprias permissões, conforme a seção 4. O Auth não oferece rota de validação de token.
+
+Limitação do MVP: o token continua válido até expirar, mesmo que o usuário seja desativado depois. Hoje não existe função de desativar usuários; essa decisão precisa ser tomada antes de criá-la.
+
+### 12.5 Erros HTTP observados no Auth
+
+Todas as respostas de erro usam os campos `timestamp`, `status`, `code`, `message` e `path`, sem stack trace nem dados internos.
+
+| Situação | Status | `code` |
+|---|---|---|
+| Dados inválidos ou corpo que não é JSON válido | 400 | `VALIDATION_ERROR` |
+| Falta de token, token inválido/expirado ou usuário do token inativo | 401 | `UNAUTHORIZED` |
+| Credenciais inválidas ou usuário inativo no login | 401 | `INVALID_CREDENTIALS` |
+| Funcionário tentando cadastrar usuário | 403 | `FORBIDDEN` |
+| E-mail já cadastrado | 409 | `EMAIL_ALREADY_EXISTS` |
+| Outros erros do Spring (rota inexistente, método ou tipo de conteúdo não aceito) | conforme o erro | `HTTP_ERROR` |
+| Erro inesperado | 500 | `INTERNAL_ERROR` |
+
+Em `VALIDATION_ERROR` por campo, a mensagem lista `campo: motivo`, separados por `;`. Quando o corpo não pode ser lido como JSON, a mensagem é "Corpo da requisição inválido.".
+
+## 13. Banco de dados: scripts SQL manuais
+
+Decisão do MVP: não usar Flyway nem Liquibase. O esquema de cada serviço é criado por scripts SQL simples, aplicados manualmente. `spring.jpa.hibernate.ddl-auto` permanece `none` em todos os serviços, então a aplicação nunca cria nem altera tabelas.
+
+- **Local dos scripts:** `services/<serviço>/db/`.
+- **Nomes e ordem:** `NNN_descricao.sql`, com número sequencial de três dígitos. Aplicar em ordem crescente. Nunca editar um script já aplicado; mudanças entram em um novo script.
+- **Idempotência:** usar `IF NOT EXISTS` sempre que possível, para o script poder ser reexecutado.
+- **Auth Service:**
+  1. `001_create_users.sql`: cria a tabela `users`.
+  2. `002_unique_owner.sql`: cria o índice que permite no máximo um `PROPRIETARIO`. Depende da tabela criada no `001`.
+- **Como aplicar** (PostgreSQL local do projeto, ver `infrastructure/postgres/README.md`). Na raiz do repositório, em PowerShell:
+
+  ```powershell
+  Get-Content -Raw services\auth-service\db\001_create_users.sql |
+    docker compose -f infrastructure/postgres/docker-compose.yml exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d ferragista_auth -v ON_ERROR_STOP=1'
+  ```
+
+  Repita o comando para cada script, trocando o arquivo e, nos outros serviços, o banco (`ferragista_estoque`, `ferragista_vendas` ou `ferragista_financeiro`).
+- **Risco:** como nada aplica os scripts automaticamente, esquecer um deles deixa o banco diferente do esperado. Cada README de serviço deve listar os scripts na ordem de aplicação. Adotar uma ferramenta de migração é uma decisão futura do grupo.
+
+## 14. Auth como piloto: o que reaproveitar
+
+Reaproveitar nos demais serviços:
+
+- **Estrutura e pacotes:** `controller/`, `dto/`, `service/`, `repository/`, `entity/`, `exception/` e `config/`, na raiz `br.com.ferragista.<serviço>`. DTOs separados das entidades.
+- **Erros:** o formato e o tratamento central (`@RestControllerAdvice`) da seção 12.5, com `code` curto e estável.
+- **Configuração:** `application.yml` com variáveis de ambiente, `ddl-auto: none`, `open-in-view: false`, `.env.example` sem valores e README com variáveis, scripts e como iniciar. Porta e banco conforme a seção 11.
+- **Banco:** scripts em `db/` conforme a seção 13, nomes de tabela e colunas em inglês e `snake_case`, UUID como chave, timestamps `timestamptz` em UTC e restrições (`UNIQUE`, `CHECK`) também no banco.
+- **JWT:** mesma `JWT_SECRET`, HS256 e claims da seção 12.4 para validar o token recebido.
+- **Testes:** testes unitários das regras de serviço e do formato de erro, sem exigir PostgreSQL em execução (`application-test.yml` com perfil `test`).
+
+Específico do Auth, não replicar: BCrypt e a emissão de tokens, o cadastro do primeiro proprietário e as regras de usuário e senha. Os outros serviços só validam o JWT. Se precisarem de uma biblioteca para isso, o grupo deve combinar uma só para todos (o Auth usa `nimbus-jose-jwt`, versão fixada no `pom.xml`).
+
+Pontos em aberto antes de replicar o padrão:
+
+- Teste de integração com PostgreSQL, que exige aceitar uma dependência nova (por exemplo Testcontainers).
+- Registro em log da causa de corpo de requisição ilegível.
+- Revogação ou desativação de usuários com tokens ainda válidos.

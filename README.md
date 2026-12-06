@@ -26,7 +26,7 @@ Consulte `docs/requisitos.md`, `docs/regras-de-negocio.md` e `docs/arquitetura-s
 
 - `infrastructure/postgres/`: Docker Compose, exemplo de configuração e script para criar os quatro bancos lógicos.
 - `frontend/`: scaffold inicial do React/Vite, ainda sem as telas do sistema.
-- `services/`: cada serviço de negócio possui somente um README inicial; endpoints e regras ainda não foram implementados.
+- `services/`: cada serviço possui sua estrutura inicial. O `auth-service` já implementa cadastro e login com JWT; os demais serviços ainda não têm endpoints nem regras. Os scripts SQL de cada serviço ficam em `services/<serviço>/db/` e são aplicados manualmente (ver `docs/arquitetura-servicos`, seção 13).
 - `services/api-gateway/`: estrutura inicial do API Gateway (Spring Cloud Gateway), com roteamento configurável para os quatro serviços; ver o README da pasta para compilar e iniciar. Não há autenticação nem regras de negócio no Gateway.
 
 ## Colaboração

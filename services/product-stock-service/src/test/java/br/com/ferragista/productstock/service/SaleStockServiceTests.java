@@ -2,6 +2,7 @@ package br.com.ferragista.productstock.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.mock;
@@ -24,6 +25,7 @@ import br.com.ferragista.productstock.dto.SaleStockResponse;
 import br.com.ferragista.productstock.entity.Product;
 import br.com.ferragista.productstock.entity.SaleStockItem;
 import br.com.ferragista.productstock.entity.SaleStockOperation;
+import br.com.ferragista.productstock.entity.SaleStockStatus;
 import br.com.ferragista.productstock.exception.ApiException;
 import br.com.ferragista.productstock.repository.ProductRepository;
 import br.com.ferragista.productstock.repository.SaleStockOperationRepository;
@@ -161,6 +163,26 @@ class SaleStockServiceTests {
 		service.compensate(saleId);
 
 		assertEquals(5, hammer.getQuantity());
+	}
+
+	@Test
+	void compensationWithMissingProductFailsClearlyAndRestoresNothing() {
+		UUID missingId = UUID.randomUUID();
+		SaleStockOperation done = new SaleStockOperation(saleId, List.of(
+				new SaleStockItem(hammer.getId(), 2, new BigDecimal("30.00")),
+				new SaleStockItem(missingId, 1, new BigDecimal("1.00"))));
+		hammer.decrease(2);
+		when(operationRepository.findBySaleIdForUpdate(saleId)).thenReturn(Optional.of(done));
+
+		ApiException ex = assertThrows(ApiException.class, () -> service.compensate(saleId));
+
+		assertEquals(HttpStatus.CONFLICT, ex.getStatus());
+		assertEquals("COMPENSATION_PRODUCT_MISSING", ex.getCode());
+		assertEquals(saleId, ex.getSaleId());
+		assertTrue(ex.getMessage().contains(missingId.toString()));
+		assertEquals(3, hammer.getQuantity());
+		assertEquals(SaleStockStatus.BAIXADO, done.getStatus());
+		verify(operationRepository, never()).saveAndFlush(any());
 	}
 
 	@Test

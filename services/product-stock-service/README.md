@@ -85,6 +85,7 @@ Erros usam o formato comum (`timestamp`, `status`, `code`, `message`, `path`) e,
 | Produto inexistente ou removido | 404 | `PRODUCT_NOT_FOUND` |
 | Estoque insuficiente (com `detalhes` por produto) | 409 | `INSUFFICIENT_STOCK` |
 | Conflitos de `saleId` (ver acima) | 409 | `SALE_ID_CONFLICT`, `SALE_ALREADY_COMPENSATED` |
+| Compensação com produto da baixa ausente (nada é reposto; exige verificação manual) | 409 | `COMPENSATION_PRODUCT_MISSING` |
 | Operação concorrente; o reenvio é seguro | 409 | `CONCURRENT_OPERATION` |
 | Erro inesperado | 500 | `INTERNAL_ERROR` |
 
@@ -100,7 +101,9 @@ A partir de `services/product-stock-service`:
 .\mvnw.cmd clean verify
 ```
 
-Os testes não precisam de banco em execução. Eles não exercitam o SQL contra um PostgreSQL real.
+Os testes não precisam de banco em execução.
+
+`PostgresSaleStockIntegrationTests` é opcional e é ignorado por padrão. Ele exercita JPA e SQL (baixa, reenvio, compensação e concorrência) contra um PostgreSQL com os scripts de `db/` aplicados. Ele grava dados: use um banco descartável, nunca o de desenvolvimento. Para rodá-lo, defina `PRODUCT_STOCK_IT_DB_URL`, `PRODUCT_STOCK_IT_DB_USERNAME` e `PRODUCT_STOCK_IT_DB_PASSWORD` antes de `.\mvnw.cmd clean verify`.
 
 ## Iniciar
 

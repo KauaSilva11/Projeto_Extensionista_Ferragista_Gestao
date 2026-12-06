@@ -98,6 +98,15 @@ public class SaleStockService {
 		operation.getItems().forEach(item -> ids.add(item.getProductId()));
 		Map<UUID, Product> products = productRepository.findAllByIdForUpdate(ids).stream()
 				.collect(Collectors.toMap(Product::getId, Function.identity()));
+		// Confere todos os produtos antes de repor qualquer quantidade: a compensação é tudo ou nada.
+		for (SaleStockItem item : operation.getItems()) {
+			if (!products.containsKey(item.getProductId())) {
+				throw new ApiException(HttpStatus.CONFLICT, "COMPENSATION_PRODUCT_MISSING",
+						"Não foi possível compensar: produto da baixa não encontrado: " + item.getProductId()
+								+ ". Nenhuma quantidade foi reposta; requer verificação manual.",
+						saleId, null);
+			}
+		}
 		for (SaleStockItem item : operation.getItems()) {
 			products.get(item.getProductId()).increase(item.getQuantity());
 		}

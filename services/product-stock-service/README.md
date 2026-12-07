@@ -103,7 +103,14 @@ A partir de `services/product-stock-service`:
 
 Os testes não precisam de banco em execução.
 
-`PostgresSaleStockIntegrationTests` é opcional e é ignorado por padrão. Ele exercita JPA e SQL (baixa, reenvio, compensação e concorrência) contra um PostgreSQL com os scripts de `db/` aplicados. Ele grava dados: use um banco descartável, nunca o de desenvolvimento. Para rodá-lo, defina `PRODUCT_STOCK_IT_DB_URL`, `PRODUCT_STOCK_IT_DB_USERNAME` e `PRODUCT_STOCK_IT_DB_PASSWORD` antes de `.\mvnw.cmd clean verify`.
+`PostgresSaleStockIntegrationTests` é opcional. Ele exercita JPA e SQL (baixa, reenvio, compensação e concorrência) contra um PostgreSQL com os scripts de `db/` já aplicados.
+
+- Só roda se `PRODUCT_STOCK_IT_DB_URL`, `PRODUCT_STOCK_IT_DB_USERNAME` e `PRODUCT_STOCK_IT_DB_PASSWORD` estiverem todas definidas e não vazias. Com qualquer uma ausente, é ignorado.
+- Grava dados, então só aceita banco descartável cujo nome termine em `_it` ou `_test` (por exemplo `ferragista_estoque_it`). Com outro nome, falha antes de qualquer escrita. Não aponte para `ferragista_estoque`.
+- Ao fim de cada teste, apaga os produtos e as baixas que criou.
+- Crie o banco descartável e aplique os scripts de `db/` nele antes de rodar; o teste não cria schema.
+
+Depois de definir as três variáveis, rode `.\mvnw.cmd clean verify`.
 
 ## Iniciar
 

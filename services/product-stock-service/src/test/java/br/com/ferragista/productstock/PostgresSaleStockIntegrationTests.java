@@ -9,12 +9,16 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Future;
 
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 
 import br.com.ferragista.productstock.dto.CreateProductRequest;
@@ -28,10 +32,16 @@ import br.com.ferragista.productstock.service.StockService;
 
 /**
  * Teste de integração opcional contra um PostgreSQL com os scripts de {@code db/} já aplicados.
- * Só roda se PRODUCT_STOCK_IT_DB_URL, PRODUCT_STOCK_IT_DB_USERNAME e PRODUCT_STOCK_IT_DB_PASSWORD
- * estiverem definidas. Grava dados: use um banco descartável, nunca o de desenvolvimento.
+ *
+ * <ul>
+ * <li>Só roda se PRODUCT_STOCK_IT_DB_URL, PRODUCT_STOCK_IT_DB_USERNAME e PRODUCT_STOCK_IT_DB_PASSWORD
+ * estiverem todas definidas e não vazias; caso contrário é ignorado.</li>
+ * <li>Grava dados, então só aceita banco descartável cujo nome termine em {@code _it} ou
+ * {@code _test}. Com outro nome, falha antes de qualquer escrita.</li>
+ * <li>Ao fim de cada teste, apaga os produtos e as baixas que ele mesmo criou.</li>
+ * </ul>
  */
-@EnabledIfEnvironmentVariable(named = "PRODUCT_STOCK_IT_DB_URL", matches = ".+")
+@EnabledIf("br.com.ferragista.productstock.IntegrationDatabase#isConfigured")
 @SpringBootTest(properties = {
 		"spring.datasource.url=${PRODUCT_STOCK_IT_DB_URL}",
 		"spring.datasource.username=${PRODUCT_STOCK_IT_DB_USERNAME}",
@@ -46,12 +56,37 @@ class PostgresSaleStockIntegrationTests {
 	private StockService stockService;
 	@Autowired
 	private SaleStockService saleStockService;
+	@Autowired
+	private JdbcTemplate jdbcTemplate;
+
+	private final List<UUID> createdProducts = new CopyOnWriteArrayList<>();
+	private final List<UUID> usedSaleIds = new CopyOnWriteArrayList<>();
+
+	@BeforeAll
+	static void requireDisposableDatabase() {
+		IntegrationDatabase.requireDisposable(System.getenv(IntegrationDatabase.URL));
+	}
+
+	/** Remove somente os registros criados pelo teste (itens, baixas e produtos), nessa ordem por causa das FKs. */
+	@AfterEach
+	void cleanUp() {
+		for (UUID saleId : usedSaleIds) {
+			jdbcTemplate.update("delete from sale_stock_items where sale_id = ?", saleId);
+			jdbcTemplate.update("delete from sale_stock_operations where sale_id = ?", saleId);
+		}
+		for (UUID productId : createdProducts) {
+			jdbcTemplate.update("delete from products where id = ?", productId);
+		}
+	}
 
 	private UUID newProduct(String name, String price, int quantity) {
-		return productService.create(new CreateProductRequest(name, new BigDecimal(price), quantity)).id();
+		UUID id = productService.create(new CreateProductRequest(name, new BigDecimal(price), quantity)).id();
+		createdProducts.add(id);
+		return id;
 	}
 
 	private SaleStockRequest sale(UUID saleId, Object... productAndQuantity) {
+		usedSaleIds.add(saleId);
 		var items = new java.util.ArrayList<SaleStockRequest.Item>();
 		for (int i = 0; i < productAndQuantity.length; i += 2) {
 			items.add(new SaleStockRequest.Item((UUID) productAndQuantity[i], (Integer) productAndQuantity[i + 1]));

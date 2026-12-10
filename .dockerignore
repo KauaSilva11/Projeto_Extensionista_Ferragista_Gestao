@@ -1,0 +1,8 @@
+.git
+.idea
+**/target
+**/node_modules
+frontend/dist
+**/.env
+**/*.log
+tmp

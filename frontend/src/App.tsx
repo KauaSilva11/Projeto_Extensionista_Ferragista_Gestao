@@ -1,122 +1,98 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+import { Header } from './components/Header.tsx'
+import { useAuth } from './auth/useAuth.ts'
+import { useHashRoute } from './hooks/useHashRoute.ts'
+import { canAccess } from './lib/permissions.ts'
+import { routeFeature, type Route } from './lib/router.ts'
+import { CashFlowPage } from './pages/CashFlowPage.tsx'
+import { ExpensesPage } from './pages/ExpensesPage.tsx'
+import { HomePage } from './pages/HomePage.tsx'
+import { LoginPage } from './pages/LoginPage.tsx'
+import { NewSalePage } from './pages/NewSalePage.tsx'
+import { ProductsPage } from './pages/ProductsPage.tsx'
+import { ReportsPage } from './pages/ReportsPage.tsx'
+import { RevenuesPage } from './pages/RevenuesPage.tsx'
+import { SaleDetailPage } from './pages/SaleDetailPage.tsx'
+import { SalesPage } from './pages/SalesPage.tsx'
+import { StockPage } from './pages/StockPage.tsx'
+import { UsersPage } from './pages/UsersPage.tsx'
+import { SettingsPage } from './pages/SettingsPage.tsx'
+import { Alert } from './components/ui.tsx'
+import { useTheme } from './theme/context.ts'
 import './App.css'
 
-function App() {
-  const [count, setCount] = useState(0)
-
-  return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+function Page({ route }: { route: Route }) {
+  switch (route.name) {
+    case 'home':
+      return <HomePage />
+    case 'products':
+      return <ProductsPage />
+    case 'stock':
+      return <StockPage />
+    case 'sales':
+      return <SalesPage />
+    case 'newSale':
+      return <NewSalePage />
+    case 'saleDetail':
+      return <SaleDetailPage saleId={route.saleId} />
+    case 'revenues':
+      return <RevenuesPage />
+    case 'expenses':
+      return <ExpensesPage />
+    case 'cashFlow':
+      return <CashFlowPage />
+    case 'reports':
+      return <ReportsPage />
+    case 'users':
+      return <UsersPage />
+    case 'settings':
+      return <SettingsPage />
+    default:
+      return <Alert kind="warning">Página não encontrada.</Alert>
+  }
 }
 
-export default App
+export default function App() {
+  const { session, logout } = useAuth()
+  const route = useHashRoute()
+  const { theme, setTheme } = useTheme()
+
+  if (!session) {
+    return (
+      <div className="app-shell" data-theme={theme}>
+        <LoginPage />
+      </div>
+    )
+  }
+
+  // A interface só esconde o que o perfil não pode usar; cada serviço valida o JWT e nega (403) de verdade.
+  const feature = routeFeature(route)
+  const allowed = feature === null || canAccess(session.role, feature)
+
+  return (
+    <div className="app-shell" data-theme={theme}>
+      <Header route={route} />
+      <div className="app-main">
+        <div className="topbar">
+          <span className="breadcrumb">Ferragista Mundial <span aria-hidden="true">/</span> Gestão da loja</span>
+          <div className="topbar-actions">
+            <button
+              type="button"
+              className="theme-quick-toggle secondary"
+              onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}
+              aria-label={theme === 'light' ? 'Ativar tema escuro' : 'Ativar tema claro'}
+              title={theme === 'light' ? 'Ativar tema escuro' : 'Ativar tema claro'}
+            >
+              <img src={`/assets/figma/${theme === 'light' ? 'moon' : 'sun'}.svg`} alt="" />
+              <span>{theme === 'light' ? 'Escuro' : 'Claro'}</span>
+            </button>
+            <span className="topbar-user">{session.email} · {session.role === 'PROPRIETARIO' ? 'Proprietário' : 'Funcionário'}</span>
+            <button type="button" className="secondary logout-button" onClick={logout}>Sair</button>
+          </div>
+        </div>
+        <main className="content">
+          {allowed ? <Page route={route} /> : <Alert kind="warning">Seu perfil não tem acesso a esta área.</Alert>}
+        </main>
+      </div>
+    </div>
+  )
+}

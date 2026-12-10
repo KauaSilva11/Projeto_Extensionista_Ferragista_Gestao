@@ -1,8 +1,8 @@
 # Arquitetura técnica — Ferragista
 
-**Status:** aprovada pelo grupo, sem alterações substantivas  
+**Status:** as seções 1 a 18 estão aprovadas pelo grupo. As seções 17 e 18 estão implementadas no Financial e validadas nos limites já documentados: o registro interno da seção 17 teve validação manual local do fluxo bem-sucedido entre Sales, Product/Stock e Financial (sem Auth, Gateway, cenários de falha nem concorrência), e o contrato da seção 18 foi validado manualmente em uma base isolada PostgreSQL 16 (migrações, consultas, concorrência da `Idempotency-Key`, autorização, fuso e limites de período). A integração real passando por Auth e Gateway continua pendente.
 **Base:** proposta técnica elaborada no projeto e decisões confirmadas nesta conversa.  
-**Observação:** este documento é a referência técnica aprovada para o MVP; detalhes operacionais indicados como pendentes serão definidos durante a implementação sem alterar as decisões aprovadas.
+**Observação:** este documento é a referência técnica aprovada para o MVP nas seções 1 a 18, todas aprovadas pelo grupo; detalhes operacionais indicados como pendentes serão definidos durante a implementação sem alterar as decisões aprovadas.
 
 ## 1. Visão geral
 
@@ -63,7 +63,7 @@ Decisão confirmada para o MVP: se a receita não puder ser registrada e a compe
 
 ## 6. Contratos REST iniciais
 
-Caminhos confirmados como contratos iniciais. As rotas /internal são acessíveis apenas pela rede interna entre serviços.
+Caminhos confirmados como contratos iniciais. Na configuração de demonstração em `infrastructure/demo/`, as rotas `/internal/**` ficam nas portas dos serviços, que não são publicadas no host, e só podem ser alcançadas pelos containers conectados à rede interna. Execuções locais dos serviços fora dessa configuração não ganham esse isolamento e não devem ser expostas a outras máquinas (ver seção 15.6).
 
 Formato inicial confirmado para o pedido enviado pelo frontend ao Gateway:
 
@@ -236,3 +236,444 @@ Decisões registradas para a issue #15.
 
 - As rotas `/internal/**` não são expostas pelo Gateway; só são acessíveis na rede interna entre serviços.
 - O Gateway apenas encaminha as requisições, inclusive o cabeçalho `Authorization`. A validação do JWT e as permissões continuam nos serviços.
+
+
+
+## 12. Auth/Users Service: contratos e regras do MVP
+
+Decisões registradas na implementação da issue #16 e validadas no Auth Service (`services/auth-service/`). O Auth é o serviço piloto: os demais serviços devem seguir as convenções abaixo.
+
+### 12.1 Rotas
+
+Rotas públicas expostas pelo Gateway em `/api/v1/auth/**`. Corpo e resposta em JSON.
+
+| Operação | Rota | Autenticação |
+|---|---|---|
+| Cadastrar usuário | `POST /api/v1/auth/register` | Ver seção 12.2 |
+| Entrar | `POST /api/v1/auth/login` | Não |
+
+**Requisição de cadastro**
+
+| Campo | Regra |
+|---|---|
+| `name` | Obrigatório, não pode ficar em branco, até 255 caracteres. |
+| `email` | Obrigatório, formato de e-mail válido, até 255 caracteres. |
+| `password` | Obrigatório, de 8 a 72 caracteres (e no máximo 72 bytes em UTF-8). |
+
+Não existe campo de perfil. O perfil do novo usuário é sempre definido pelo serviço.
+
+**Resposta de cadastro:** `201 Created` com `id`, `name`, `email`, `role` (`PROPRIETARIO` ou `FUNCIONARIO`), `active` e `createdAt`. A resposta nunca contém a senha nem o hash.
+
+**Requisição de login:** `email` e `password`, ambos obrigatórios.
+
+**Resposta de login:** `200 OK` com `accessToken` (o JWT) e `tokenType` com o valor `Bearer`. O cliente envia o token em `Authorization: Bearer <token>`.
+
+### 12.2 Quem pode cadastrar
+
+- **Primeiro cadastro:** enquanto não existir nenhum usuário, o endpoint é público e cria o único `PROPRIETARIO`.
+- **Demais cadastros:** exigem `Authorization: Bearer <token>` de um proprietário. O serviço confere no próprio banco que o proprietário do token existe e está ativo. O usuário criado é sempre `FUNCIONARIO`.
+- Sem token ou com token inválido ou expirado: `401`. Token de funcionário: `403`.
+- O banco garante no máximo um `PROPRIETARIO` (índice único parcial, script `002`). Isso evita dois proprietários caso dois primeiros cadastros cheguem ao mesmo tempo.
+- Este MVP não tem rota para listar, editar, ativar ou desativar usuários, nem para criar outro proprietário.
+- Risco conhecido: com o banco vazio, qualquer chamada ao endpoint cria o proprietário. Crie o proprietário logo após preparar um ambiente novo.
+
+### 12.3 E-mail e senha
+
+- O e-mail é normalizado (espaços nas pontas removidos e letras minúsculas) ao cadastrar e ao fazer login. Ele é único; um e-mail já cadastrado retorna `409`. O banco reforça a regra com índice único e `CHECK` de minúsculas.
+- A senha é guardada somente como hash BCrypt (`spring-security-crypto`, `BCryptPasswordEncoder`). Não há outras regras de complexidade além do tamanho.
+- Credencial inválida, e-mail inexistente e usuário inativo retornam o mesmo `401` com a mensagem "Credenciais inválidas.", para não revelar se o e-mail existe.
+
+### 12.4 JWT
+
+| Item | Definição |
+|---|---|
+| Algoritmo | HS256 (biblioteca Nimbus JOSE JWT). |
+| Chave | Variável de ambiente `JWT_SECRET`, obrigatória, com pelo menos 32 bytes. O serviço não inicia sem ela. Nunca versionar. |
+| Validade | `JWT_EXPIRATION_MINUTES`, em minutos, maior que zero. Padrão: 60. |
+| Claims | `sub` (UUID do usuário), `email`, `role` (`PROPRIETARIO` ou `FUNCIONARIO`), `iat` e `exp`. |
+
+Orientação para os demais serviços: validar o token com a mesma `JWT_SECRET`, aceitar somente HS256, rejeitar token expirado ou com assinatura inválida e usar `sub` e `role` para autorização. Cada serviço aplica as próprias permissões, conforme a seção 4. O Auth não oferece rota de validação de token.
+
+Limitação do MVP: o token continua válido até expirar, mesmo que o usuário seja desativado depois. Hoje não existe função de desativar usuários; essa decisão precisa ser tomada antes de criá-la.
+
+### 12.5 Erros HTTP observados no Auth
+
+Todas as respostas de erro usam os campos `timestamp`, `status`, `code`, `message` e `path`, sem stack trace nem dados internos.
+
+| Situação | Status | `code` |
+|---|---|---|
+| Dados inválidos ou corpo que não é JSON válido | 400 | `VALIDATION_ERROR` |
+| Falta de token, token inválido/expirado ou usuário do token inativo | 401 | `UNAUTHORIZED` |
+| Credenciais inválidas ou usuário inativo no login | 401 | `INVALID_CREDENTIALS` |
+| Funcionário tentando cadastrar usuário | 403 | `FORBIDDEN` |
+| E-mail já cadastrado | 409 | `EMAIL_ALREADY_EXISTS` |
+| Outros erros do Spring (rota inexistente, método ou tipo de conteúdo não aceito) | conforme o erro | `HTTP_ERROR` |
+| Erro inesperado | 500 | `INTERNAL_ERROR` |
+
+Em `VALIDATION_ERROR` por campo, a mensagem lista `campo: motivo`, separados por `;`. Quando o corpo não pode ser lido como JSON, a mensagem é "Corpo da requisição inválido.".
+
+## 13. Banco de dados: scripts SQL manuais
+
+Decisão do MVP: não usar Flyway nem Liquibase. O esquema de cada serviço é criado por scripts SQL simples, aplicados manualmente. `spring.jpa.hibernate.ddl-auto` permanece `none` em todos os serviços, então a aplicação nunca cria nem altera tabelas.
+
+- **Local dos scripts:** `services/<serviço>/db/`.
+- **Nomes e ordem:** `NNN_descricao.sql`, com número sequencial de três dígitos. Aplicar em ordem crescente. Nunca editar um script já aplicado; mudanças entram em um novo script.
+- **Idempotência:** usar `IF NOT EXISTS` sempre que possível, para o script poder ser reexecutado.
+- **Auth Service:**
+  1. `001_create_users.sql`: cria a tabela `users`.
+  2. `002_unique_owner.sql`: cria o índice que permite no máximo um `PROPRIETARIO`. Depende da tabela criada no `001`.
+- **Como aplicar** (PostgreSQL local do projeto, ver `infrastructure/postgres/README.md`). Na raiz do repositório, em PowerShell:
+
+  ```powershell
+  Get-Content -Raw services\auth-service\db\001_create_users.sql |
+    docker compose -f infrastructure/postgres/docker-compose.yml exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d ferragista_auth -v ON_ERROR_STOP=1'
+  ```
+
+  Repita o comando para cada script, trocando o arquivo e, nos outros serviços, o banco (`ferragista_estoque`, `ferragista_vendas` ou `ferragista_financeiro`).
+- **Risco:** como nada aplica os scripts automaticamente, esquecer um deles deixa o banco diferente do esperado. Cada README de serviço deve listar os scripts na ordem de aplicação. Adotar uma ferramenta de migração é uma decisão futura do grupo.
+
+## 14. Auth como piloto: o que reaproveitar
+
+Reaproveitar nos demais serviços:
+
+- **Estrutura e pacotes:** `controller/`, `dto/`, `service/`, `repository/`, `entity/`, `exception/` e `config/`, na raiz `br.com.ferragista.<serviço>`. DTOs separados das entidades.
+- **Erros:** o formato e o tratamento central (`@RestControllerAdvice`) da seção 12.5, com `code` curto e estável.
+- **Configuração:** `application.yml` com variáveis de ambiente, `ddl-auto: none`, `open-in-view: false`, `.env.example` sem valores e README com variáveis, scripts e como iniciar. Porta e banco conforme a seção 11.
+- **Banco:** scripts em `db/` conforme a seção 13, nomes de tabela e colunas em inglês e `snake_case`, UUID como chave, timestamps `timestamptz` em UTC e restrições (`UNIQUE`, `CHECK`) também no banco.
+- **JWT:** mesma `JWT_SECRET`, HS256 e claims da seção 12.4 para validar o token recebido.
+- **Testes:** testes unitários das regras de serviço e do formato de erro, sem exigir PostgreSQL em execução (`application-test.yml` com perfil `test`).
+
+Específico do Auth, não replicar: BCrypt e a emissão de tokens, o cadastro do primeiro proprietário e as regras de usuário e senha. Os outros serviços só validam o JWT. Se precisarem de uma biblioteca para isso, o grupo deve combinar uma só para todos (o Auth usa `nimbus-jose-jwt`, versão fixada no `pom.xml`).
+
+Pontos em aberto antes de replicar o padrão:
+
+- Teste de integração com PostgreSQL, que exige aceitar uma dependência nova (por exemplo Testcontainers).
+- Registro em log da causa de corpo de requisição ilegível.
+- Revogação ou desativação de usuários com tokens ainda válidos.
+
+## 15. Contrato interno Sales ↔ Product/Stock
+
+**Status:** contrato aprovado pelo grupo. Foi adotado e implementado no Product/Stock e é usado pelo Sales.
+
+Registra o contrato da integração interna conforme implementado em `services/product-stock-service/`. Detalha a seção 6: os caminhos, o fluxo de venda (seção 5) e o formato comum de erros continuam valendo. As rotas abaixo são internas e não passam pelo Gateway.
+
+### 15.1 Baixa de estoque: `POST /internal/stock/sales`
+
+**Requisição**
+
+```json
+{
+  "saleId": "uuid-da-venda",
+  "itens": [
+    { "produtoId": "uuid-do-produto", "quantidade": 2 }
+  ]
+}
+```
+
+- `saleId`: UUID, obrigatório.
+- `itens`: lista não vazia. `produtoId` é um UUID obrigatório e `quantidade` é um inteiro maior ou igual a 1.
+- A requisição não recebe preço.
+- Cada `produtoId` deve aparecer uma única vez. Item repetido é rejeitado com `400 VALIDATION_ERROR` e nada é baixado. Sales deve enviar cada produto uma única vez.
+
+**Resposta de sucesso:** `200 OK`
+
+```json
+{
+  "saleId": "uuid-da-venda",
+  "itens": [
+    { "produtoId": "uuid-do-produto", "quantidade": 2, "precoUnitario": 30.00 }
+  ]
+}
+```
+
+- `precoUnitario` é o preço unitário vigente no momento da baixa, com 2 casas decimais. Sales o registra como preço histórico da venda.
+- Sales calcula o valor total com `BigDecimal` e associa cada item da resposta ao pedido pelo `produtoId`. A ordem dos itens da resposta não é garantida e pode diferir da ordem do pedido.
+
+**Atomicidade:** o serviço confere todos os itens e só baixa se todos existirem e tiverem estoque suficiente. Se qualquer item falhar, nenhuma quantidade é baixada. A operação é uma única transação, com bloqueio das linhas dos produtos.
+
+### 15.2 Compensação: `POST /internal/stock/sales/{saleId}/compensation`
+
+- A requisição não tem corpo; o `saleId` vai no caminho.
+- Resposta de sucesso: `200 OK` com `saleId` e `estado` igual a `COMPENSADO`. O `estado` é interno ao estoque e não substitui o estado da venda no Sales.
+- O serviço usa o registro da baixa do `saleId` para repor as quantidades. A reposição é tudo ou nada.
+- Repetir a compensação devolve `200 OK` e não repõe o estoque novamente.
+
+### 15.3 Erros
+
+Todos seguem o formato comum (`timestamp`, `status`, `code`, `message`, `path`). `saleId` aparece nos erros dessas rotas quando se aplica, e `detalhes` aparece em `INSUFFICIENT_STOCK`.
+
+| Rota | Situação | Status | `code` |
+|---|---|---|---|
+| Ambas | Corpo ilegível, UUID inválido, `itens` vazio, `quantidade` menor que 1 ou `produtoId` repetido | 400 | `VALIDATION_ERROR` |
+| Ambas | Sem token, token inválido ou expirado | 401 | `UNAUTHORIZED` |
+| Baixa | Produto inexistente ou removido (a mensagem cita o primeiro produto encontrado) | 404 | `PRODUCT_NOT_FOUND` |
+| Baixa | Estoque insuficiente em ao menos um item; a baixa inteira é rejeitada | 409 | `INSUFFICIENT_STOCK` |
+| Baixa | Mesmo `saleId` reenviado com itens diferentes | 409 | `SALE_ID_CONFLICT` |
+| Baixa | Reenvio de uma baixa já compensada | 409 | `SALE_ALREADY_COMPENSATED` |
+| Ambas | Conflito transitório de concorrência | 409 | `CONCURRENT_OPERATION` |
+| Compensação | Não há baixa registrada para o `saleId` | 404 | `SALE_STOCK_NOT_FOUND` |
+| Compensação | Produto da baixa ausente; nada é reposto | 409 | `COMPENSATION_PRODUCT_MISSING` |
+| Ambas | Erro inesperado | 500 | `INTERNAL_ERROR` |
+
+Em `INSUFFICIENT_STOCK`, `detalhes` lista apenas os itens sem estoque suficiente, com `produtoId`, `quantidadeSolicitada` e `quantidadeDisponivel`, como no exemplo da seção 6.
+
+### 15.4 Reenvio e idempotência
+
+- O `saleId` identifica a operação. O estoque guarda a baixa (itens, quantidades e preços) associada a ele.
+- Sales deve reutilizar o mesmo `saleId` e os mesmos itens ao repetir uma baixa.
+- Reenvio idêntico devolve `200 OK` com o resultado e os preços gravados na primeira baixa, sem baixar o estoque novamente.
+- O mesmo `saleId` com itens diferentes retorna `409 SALE_ID_CONFLICT`.
+
+### 15.5 Regras para o Sales
+
+- **Timeout, resultado ambíguo ou conflito transitório** (`CONCURRENT_OPERATION`) na baixa: Sales mantém a venda como `PENDENTE_RECONCILIACAO` e pode fazer uma tentativa técnica limitada, reenviando exatamente o mesmo `saleId` e os mesmos itens. O estoque responde de forma idempotente e não baixa novamente (seção 15.4). Se ainda não houver resposta definitiva, a venda continua `PENDENTE_RECONCILIACAO`, as tentativas automáticas param e a venda aguarda verificação manual. Essa retentativa idempotente não substitui a reconciliação manual.
+- **Estoque insuficiente:** `409 INSUFFICIENT_STOCK` leva a venda ao estado `REJEITADA`, conforme a seção 5.
+- **Quando compensar:** Sales só solicita a compensação depois de confirmar que a baixa foi registrada e de decidir cancelar a venda.
+- **Falha da compensação:** Sales mantém a venda como `PENDENTE_RECONCILIACAO`.
+- **`404 SALE_STOCK_NOT_FOUND` na compensação:** indica que não há baixa registrada para repor. Se Sales decidiu cancelar a venda e o estoque confirma que não houve baixa, Sales pode marcar a venda como `CANCELADA`. Se o resultado da baixa continuar ambíguo, Sales mantém `PENDENTE_RECONCILIACAO` e não marca a venda como `CANCELADA`.
+
+### 15.6 Autenticação e rede interna
+
+- Sales encaminha o JWT do usuário recebido na requisição original, em `Authorization: Bearer <token>`. Não existe token de serviço.
+- O Product/Stock valida o token (HS256, mesma `JWT_SECRET` do Auth, não expirado). Os dois perfis, `PROPRIETARIO` e `FUNCIONARIO`, podem operar essas rotas; este serviço não responde `403`.
+- As rotas `/internal/**` não devem ser expostas pelo Gateway (seção 11); o Gateway não as roteia.
+- Restringir `/internal/**` à rede interna é requisito da implantação. A configuração de demonstração em `infrastructure/demo/compose.yaml` coloca Gateway e serviços numa rede interna Docker; o Gateway também participa da rede de entrada para receber chamadas do frontend. Apenas o frontend servido pelo Nginx publica uma porta no host (por padrão, `127.0.0.1:8090`); as portas dos serviços e do PostgreSQL não são publicadas. O Gateway não roteia `/internal/**`, e Sales usa os nomes dos serviços para as chamadas internas. Essa configuração é para uma máquina e não protege execuções locais dos serviços fora do Compose nem constitui implantação de produção. O JWT e as permissões dos serviços continuam obrigatórios. Em 2026-12-09, a pilha foi iniciada localmente: as migrações foram aplicadas, a interface respondeu e as rotas do Gateway chegaram aos serviços. A validação integrada dos fluxos de negócio continua no passo 4.
+
+## 16. Consulta de vendas e resultado financeiro no Sales
+
+**Status:** decisões aprovadas pelo grupo. Esta seção detalha o requisito RF05 de consulta de vendas e define o comportamento conservador do Sales diante do resultado do registro de receita no Financial. O Financial define as respostas e os códigos desse registro na seção 17 (aprovada pelo grupo); esta seção não altera esse contrato e registra apenas como o Sales interpreta as respostas.
+
+### 16.1 Consulta de vendas
+
+As rotas são protegidas por JWT. Proprietário e funcionário podem consultar vendas, conforme a permissão de operar vendas definida nos requisitos.
+
+| Operação | Método e caminho | Comportamento |
+|---|---|---|
+| Listar vendas | `GET /api/v1/sales?page=0&size=20` | Paginação baseada em zero; `page` padrão `0`, `size` padrão `20` e limitado ao intervalo de 1 a 100; ordena por `createdAt` decrescente. Parâmetros inválidos retornam `400 VALIDATION_ERROR`. |
+| Consultar venda | `GET /api/v1/sales/{saleId}` | Retorna a venda identificada pelo UUID `saleId`; se não existir, responde `404` no formato comum, com `code` `SALE_NOT_FOUND`. |
+
+Cada venda retornada contém `saleId`, `estado`, `createdAt` em ISO 8601/UTC, `itens` (`produtoId`, `quantidade`, `precoUnitario`) e `valorTotal`. Os preços unitários e o total são os valores históricos registrados após confirmação da baixa do estoque. Se a baixa não foi confirmada ou o total calculado excedeu o limite monetário antes de a venda ser aceita, `precoUnitario` e `valorTotal` podem ser `null`; esses campos não devem ser estimados.
+
+A listagem retorna um objeto com `content` (lista de vendas), `page`, `size`, `totalElements` e `totalPages`. Este contrato inicial não inclui filtros por período, produto ou estado.
+
+### 16.2 Resultado da chamada ao Financial
+
+O Financial define, na seção 17.3, as respostas e os códigos do registro interno de receita (`201`, `200`, `409 SALE_ID_CONFLICT`, `400 VALIDATION_ERROR`, `401 UNAUTHORIZED` e `500 INTERNAL_ERROR`). Mesmo assim, por regra do Sales (esta seção, aprovada pelo grupo), apenas uma resposta `2xx` confirma a receita, e nenhuma resposta de erro é tratada como garantia de que a receita não foi registrada. Sales aplica estas regras:
+
+- Uma resposta `2xx` confirma o registro da receita.
+- Qualquer resposta `4xx` ou `5xx`, timeout ou falha de comunicação cuja entrega da requisição seja incerta é tratada como resultado não confirmado. Sales mantém `PENDENTE_RECONCILIACAO`, responde `503` com `saleId` e `estado`, e não solicita compensação do estoque.
+- Em particular, Sales não presume que `409` signifique ausência de receita: pode indicar que já existe uma receita associada ao `saleId`.
+- Uma recusa de conexão comprovadamente ocorrida antes de estabelecer comunicação HTTP significa que a requisição não chegou ao Financial e pode ser tratada como falha definitiva. Outros erros de comunicação com entrega incerta permanecem não confirmados.
+- A compensação só poderá ser acionada após a baixa confirmada e diante de uma falha financeira que garanta que a receita não foi registrada. Os códigos do Financial (seção 17.3) não oferecem essa garantia para nenhuma resposta de erro; liberar a compensação para respostas HTTP de erro exigiria uma nova decisão, alinhada com o Financial, e não faz parte destas regras. Não há compensação automática nesses casos: a equipe reconcilia pelo `saleId`.
+
+Estas regras detalham localmente as seções 5, 6 e 7 e não alteram o contrato do Financial (seção 17). A regra genérica de compensar após falha financeira aplica-se somente quando há confirmação de que a receita não foi registrada. Não alteram o comportamento confirmado do Product/Stock nem a seção 15.
+
+## 17. Registro interno de receita originada por venda
+
+**Status:** contrato aprovado pelo grupo e pelo responsável do projeto. O escopo desta seção limita-se à receita gerada pelo fluxo do Sales; não define as demais operações do Financial.
+
+### 17.1 Rota e autenticação
+
+`POST /internal/financial/revenues` é chamada pelo Sales Service, não é exposta pelo Gateway e exige o JWT original encaminhado pelo Sales. Financial valida HS256 com a mesma `JWT_SECRET` do Auth. Proprietário e funcionário podem registrar essa receita, conforme as permissões do MVP.
+
+### 17.2 Requisição
+
+```json
+{
+  "saleId": "uuid-da-venda",
+  "valorTotal": 60.00
+}
+```
+
+- `saleId` é UUID obrigatório e identifica a origem da receita.
+- `valorTotal` é obrigatório, positivo, com no máximo 10 dígitos inteiros e duas casas decimais (`NUMERIC(12,2)`; máximo `9.999.999.999,99`). Sales calcula esse valor com os preços confirmados pelo Product/Stock. O limite alinha a requisição ao armazenamento já usado por Product/Stock, Sales e Financial.
+- Sales confere o limite após receber a confirmação e os preços do estoque, antes de persistir os preços/total confirmados ou chamar o Financial. Se o total exceder o limite, Sales não envia a receita nem grava preços/total: solicita compensação da baixa confirmada. Se o estoque confirmar a compensação, registra `CANCELADA` e responde `400 VALIDATION_ERROR` com `saleId` e estado; se não confirmar, mantém `PENDENTE_RECONCILIACAO` e responde `503` com `saleId` e estado.
+- Financial registra a data/hora da primeira gravação em UTC; o cliente não envia uma data.
+
+### 17.3 Respostas e idempotência
+
+| Situação | Resposta |
+|---|---|
+| Primeira gravação | `201 Created`, com `saleId`, `valorTotal` e `createdAt` UTC. |
+| Reenvio do mesmo `saleId` e mesmo valor | `200 OK`, retornando os dados da receita existente sem duplicá-la. |
+| Mesmo `saleId` com valor diferente | `409 Conflict`, `code` `SALE_ID_CONFLICT`; a receita existente não é alterada. |
+| Requisição inválida, inclusive valor acima do limite | `400 Bad Request`, `code` `VALIDATION_ERROR`. |
+| Token ausente, inválido ou expirado | `401 Unauthorized`, `code` `UNAUTHORIZED`. |
+| Erro inesperado | `500 Internal Server Error`, `code` `INTERNAL_ERROR`. |
+
+Os erros usam o formato comum (`timestamp`, `status`, `code`, `message`, `path`). A restrição única por `saleId` deve ser garantida no banco, inclusive para chamadas concorrentes. Uma repetição idêntica deve recuperar a receita já gravada; um valor divergente não pode sobrescrevê-la.
+
+A seção 18 complementa o contrato REST público do Financial e não altera esta seção: as respostas e os códigos da rota interna de receita originada por venda continuam sendo os definidos na seção 17. Pela regra do Sales (seção 16.2, aprovada pelo grupo), qualquer resposta não-`2xx` à chamada interna é tratada como resultado não confirmado e mantém a venda em `PENDENTE_RECONCILIACAO`, sem compensação automática do estoque. Isso inclui `409 SALE_ID_CONFLICT`; a equipe reconcilia o caso pelo `saleId`.
+
+### 17.4 Persistência e limite de escopo
+
+Financial grava a receita somente no banco lógico `ferragista_financeiro`, usando script SQL manual em `services/financial-service/db/` conforme a seção 13. Esta implementação não altera tabelas do Sales nem implementa despesas, caixa, relatórios ou outros endpoints do Financial.
+
+## 18. Contrato REST restante do Financial
+
+**Status:** contrato aprovado pelo responsável do projeto e pelo grupo para o MVP. Está implementado no Financial e foi validado manualmente em uma base isolada PostgreSQL 16 (migrações `001` a `003`, consultas, concorrência da `Idempotency-Key`, autorização por perfil, fuso `America/Sao_Paulo` e limites inclusivos de período), sem alterar o contrato. Essa validação não cobriu a integração real com Auth e Gateway, que continua pendente. Ela complementa a seção 17 (registro interno de receita originada por venda), que permanece inalterada, e não altera as seções 15 e 16, aprovadas pelo grupo.
+
+### 18.1 Escopo, rotas e autenticação
+
+As rotas são públicas (via Gateway, que já roteia `/api/v1/financial/**`; seção 11), usam JSON e exigem `Authorization: Bearer <token>` com JWT HS256 emitido pelo Auth (mesma `JWT_SECRET`; claims da seção 12.4). A autorização é aplicada no backend do Financial.
+
+| Operação | Método e caminho | Perfis |
+|---|---|---|
+| Criar receita manual | `POST /api/v1/financial/revenues` | `PROPRIETARIO`, `FUNCIONARIO` |
+| Listar receitas | `GET /api/v1/financial/revenues` | `PROPRIETARIO`, `FUNCIONARIO` |
+| Consultar receita | `GET /api/v1/financial/revenues/{revenueId}` | `PROPRIETARIO`, `FUNCIONARIO` |
+| Substituir receita manual | `PUT /api/v1/financial/revenues/{revenueId}` | `PROPRIETARIO`, `FUNCIONARIO` |
+| Remover receita manual | `DELETE /api/v1/financial/revenues/{revenueId}` | `PROPRIETARIO`, `FUNCIONARIO` |
+| Criar despesa | `POST /api/v1/financial/expenses` | `PROPRIETARIO`, `FUNCIONARIO` |
+| Listar despesas | `GET /api/v1/financial/expenses` | `PROPRIETARIO`, `FUNCIONARIO` |
+| Consultar despesa | `GET /api/v1/financial/expenses/{expenseId}` | `PROPRIETARIO`, `FUNCIONARIO` |
+| Substituir despesa | `PUT /api/v1/financial/expenses/{expenseId}` | `PROPRIETARIO`, `FUNCIONARIO` |
+| Remover despesa | `DELETE /api/v1/financial/expenses/{expenseId}` | `PROPRIETARIO`, `FUNCIONARIO` |
+| Pagar despesa | `POST /api/v1/financial/expenses/{expenseId}/payment` | `PROPRIETARIO`, `FUNCIONARIO` |
+| Fluxo de caixa | `GET /api/v1/financial/cash-flow` | somente `PROPRIETARIO` |
+| Relatórios | `GET /api/v1/financial/reports` | somente `PROPRIETARIO` |
+
+Funcionário pode consultar e administrar receitas e despesas, conforme RN07, mas recebe `403 FORBIDDEN` em fluxo de caixa e relatórios. A rota interna `POST /internal/financial/revenues` da seção 17 continua como está e não é exposta pelo Gateway.
+
+### 18.2 Convenções comuns
+
+- **Valores monetários** (`valor`, totais): números JSON com 2 casas decimais, calculados e comparados como decimais exatos (nunca ponto flutuante). Em requisições, `valor` é obrigatório, positivo (maior que zero, RN06), com no máximo 2 casas decimais e no máximo 10 dígitos inteiros (`NUMERIC(12,2)`; máximo `9.999.999.999,99`, o mesmo limite da seção 17.2). `60` e `60.00` são o mesmo valor.
+- **Datas** (`data`, `dataPagamento`, `startDate`, `endDate`): data de calendário no formato `AAAA-MM-DD` (ISO 8601), sem horário. A data precisa existir no calendário (por exemplo, `2026-02-30` é inválida). Texto fora do formato, número ou data inexistente retornam `400 VALIDATION_ERROR`. Qualquer data válida é aceita, passada ou futura. `dataPagamento` pode ser anterior à `data` da despesa. `createdAt` é sempre um instante ISO 8601 em UTC.
+- **Idempotência de criação** (`Idempotency-Key`): `POST /api/v1/financial/revenues` e `POST /api/v1/financial/expenses` exigem o cabeçalho `Idempotency-Key` com um UUID. Cabeçalho ausente ou que não seja UUID retorna `400 VALIDATION_ERROR`. A chave tem escopo por tipo de operação: o mesmo UUID pode ser usado uma vez em cada uma das duas operações de criação, e uma operação não enxerga as chaves da outra.
+  - Primeira solicitação com a chave: cria o lançamento e retorna `201 Created`.
+  - Reenvio com a mesma chave e os mesmos dados originais da criação (`descricao` sem espaços nas pontas, `valor` comparado como número e `data`): retorna `200 OK` com a **representação atual** do lançamento, sem criar outro, mesmo que ele tenha sido editado depois de criado.
+  - Mesma chave com dados diferentes dos originais: `409 IDEMPOTENCY_KEY_CONFLICT`; nada é criado nem alterado.
+  - A chave fica armazenada no próprio lançamento (receita manual ou despesa) e é única dentro do tipo de operação enquanto esse lançamento existir. Para permitir comparar o reenvio com os dados originais mesmo após edições, o lançamento também guarda esses dados originais da criação.
+  - Ao remover fisicamente o lançamento (`DELETE`), a chave é liberada e pode ser usada novamente, criando um novo lançamento. Não há retenção separada de chaves nem tabela de auditoria no MVP.
+  - A unicidade por tipo de operação e chave é garantida no banco (restrição única no próprio lançamento), e a chave é gravada na mesma transação que cria o lançamento. A aplicação não confia em checagem prévia: solicitações concorrentes com a mesma chave resultam em um único lançamento; as demais recebem `200` (mesmos dados originais) ou `409 IDEMPOTENCY_KEY_CONFLICT` (dados diferentes).
+  - As demais operações não usam `Idempotency-Key`: `PUT` e `DELETE` já são repetíveis por natureza, e o pagamento tem a regra própria de 18.4.
+- **`descricao`**: obrigatória, texto que não pode ficar em branco depois de remover espaços das pontas, com até 255 caracteres.
+- **Identificadores**: `revenueId` e `expenseId` são UUIDs gerados pelo Financial. Identificador que não é UUID retorna `400 VALIDATION_ERROR`.
+- **Campos não documentados** no corpo são ignorados; o cliente não define `estado`, `dataPagamento` (fora do pagamento), `origem`, `saleId` nem `createdAt`.
+- **Paginação** (`GET /revenues` e `GET /expenses`): `page` (inteiro >= 0, padrão `0`, base zero) e `size` (inteiro de 1 a 100, padrão `20`). A resposta é `{ "content": [...], "page", "size", "totalElements", "totalPages" }`. Valores fora da regra ou não numéricos retornam `400 VALIDATION_ERROR`. Ordenação: `data` decrescente e, para desempate estável, `createdAt` e identificador decrescentes. Este contrato inicial não inclui filtros.
+- **Erros**: formato comum (`timestamp`, `status`, `code`, `message`, `path`), sem stack trace nem detalhes internos.
+
+| Situação | Status | `code` |
+|---|---|---|
+| Corpo ilegível, campo ausente/inválido, valor ou data inválidos, parâmetro inválido, `Idempotency-Key` ausente ou que não seja UUID | 400 | `VALIDATION_ERROR` |
+| Token ausente, inválido ou expirado | 401 | `UNAUTHORIZED` |
+| Funcionário em fluxo de caixa ou relatórios | 403 | `FORBIDDEN` |
+| Receita inexistente | 404 | `REVENUE_NOT_FOUND` |
+| Despesa inexistente | 404 | `EXPENSE_NOT_FOUND` |
+| Alterar ou remover receita originada por venda | 409 | `REVENUE_READ_ONLY` |
+| Pagar de novo uma despesa já paga com data de pagamento diferente | 409 | `EXPENSE_ALREADY_PAID` |
+| `Idempotency-Key` reutilizada com dados diferentes | 409 | `IDEMPOTENCY_KEY_CONFLICT` |
+| Erro inesperado | 500 | `INTERNAL_ERROR` |
+
+A ordem de verificação é: autenticação (`401`), perfil (`403`), validação (`400`) e, por fim, existência e regras do recurso (`404`, `409`).
+
+### 18.3 Receitas
+
+Uma receita é manual (`origem` `MANUAL`) ou originada por venda (`origem` `VENDA`).
+
+**Representação** (resposta de todas as rotas de receita):
+
+```json
+{
+  "revenueId": "uuid",
+  "origem": "MANUAL",
+  "saleId": null,
+  "descricao": "Serviço de corte de chaves",
+  "valor": 45.00,
+  "data": "2026-12-07",
+  "createdAt": "2026-12-07T18:30:00Z"
+}
+```
+
+- Receita manual: `saleId` é `null`; `descricao`, `valor` e `data` vêm do cliente.
+- Receita originada por venda: `saleId` é o UUID da venda; `revenueId` é igual ao `saleId`; `descricao` é `null` (a seção 17 não registra descrição); `valor` é o `valorTotal` gravado; `createdAt` é o instante da primeira gravação, sempre em UTC (seção 17.2); `data` é a data de calendário desse instante convertido para o fuso `America/Sao_Paulo` (por exemplo, `2026-12-08T01:30:00Z` vira `data` `2026-12-07`). Essa `data` é a usada pelo fluxo de caixa e pelos relatórios.
+
+**Criar:** `POST /api/v1/financial/revenues` com o cabeçalho `Idempotency-Key` (18.2) e o corpo `{ "descricao": "...", "valor": 45.00, "data": "2026-12-07" }`. Retorna `201 Created` com a representação na primeira solicitação; reenvio idêntico com a mesma chave retorna `200 OK` com o mesmo registro; mesma chave com dados diferentes retorna `409 IDEMPOTENCY_KEY_CONFLICT`.
+
+**Listar e consultar:** `GET /api/v1/financial/revenues` retorna a página de receitas, **incluindo manuais e originadas por venda** na mesma lista, com a ordenação de 18.2. `GET /api/v1/financial/revenues/{revenueId}` retorna `200` com uma receita de qualquer origem, ou `404 REVENUE_NOT_FOUND`.
+
+**Substituir e remover:** `PUT` (corpo igual ao de criação; substitui `descricao`, `valor` e `data`; retorna `200` com a representação) e `DELETE` (retorna `204`) valem somente para receitas manuais. Em receita originada por venda, ambos retornam `409 REVENUE_READ_ONLY` e nada é alterado: ela é somente leitura na API pública. O registro dessa receita continua exclusivamente pela rota interna idempotente da seção 17.
+
+**Persistência:** receitas manuais ficam em tabela própria, separada da tabela de receitas originadas por venda da seção 17, que não muda. A listagem e a consulta combinam as duas tabelas dentro do banco `ferragista_financeiro`. Os scripts SQL manuais seguem a seção 13, em ordem sequencial a partir do `002` em `services/financial-service/db/`, com `ddl-auto: none`. A `Idempotency-Key` da criação (18.2) fica na própria linha da receita manual, com restrição única no banco, e é liberada quando a receita é removida.
+
+### 18.4 Despesas
+
+**Representação:**
+
+```json
+{
+  "expenseId": "uuid",
+  "descricao": "Conta de energia",
+  "valor": 320.50,
+  "data": "2026-12-05",
+  "estado": "PENDENTE",
+  "dataPagamento": null,
+  "createdAt": "2026-12-07T18:30:00Z"
+}
+```
+
+- **Criar:** `POST /api/v1/financial/expenses` com o cabeçalho `Idempotency-Key` (18.2) e o corpo `{ "descricao", "valor", "data" }`. Na primeira solicitação retorna `201` e a despesa nasce com `estado` `PENDENTE` e `dataPagamento` `null`; reenvio idêntico com a mesma chave retorna `200` com a mesma despesa; mesma chave com dados diferentes retorna `409 IDEMPOTENCY_KEY_CONFLICT`.
+- **Listar:** `GET /api/v1/financial/expenses` retorna a página de despesas (paginação de 18.2), de qualquer estado.
+- **Consultar:** `GET /api/v1/financial/expenses/{expenseId}` retorna `200` ou `404 EXPENSE_NOT_FOUND`.
+- **Substituir:** `PUT /api/v1/financial/expenses/{expenseId}` com `{ "descricao", "valor", "data" }`. Retorna `200`. Não altera `estado` nem `dataPagamento`. É permitido para despesas `PENDENTE` e `PAGA`.
+- **Remover:** `DELETE /api/v1/financial/expenses/{expenseId}` retorna `204`. É permitido para despesas `PENDENTE` e `PAGA`.
+- **Despesas pagas:** editar ou remover uma despesa `PAGA` é permitido (RF07). O fluxo de caixa e os relatórios sempre refletem o estado atual dos registros, inclusive alterações retroativas: mudar o `valor` ou remover uma despesa paga altera os resultados de períodos passados. O MVP não mantém trilha de auditoria dessas alterações.
+- **Estados:** `PENDENTE` e `PAGA`. A única transição é `PENDENTE` → `PAGA`, feita pelo pagamento. Não há rota para desfazer o pagamento.
+
+**Pagamento:** `POST /api/v1/financial/expenses/{expenseId}/payment` com `{ "dataPagamento": "2026-12-07" }` (obrigatória, formato de 18.2; pode ser anterior à `data` da despesa). Retorna `200` com a despesa em `estado` `PAGA` e a `dataPagamento` informada.
+- Repetir o pagamento de uma despesa já `PAGA` com a mesma `dataPagamento` retorna `200` com a despesa existente, sem alterá-la.
+- Repetir com `dataPagamento` diferente retorna `409 EXPENSE_ALREADY_PAID` e não altera a despesa.
+
+**Persistência:** despesas ficam em tabela própria, com script SQL manual sequencial, restrições no banco (`valor` positivo; `estado` em `PENDENTE`/`PAGA`; `dataPagamento` preenchida se, e somente se, `estado` for `PAGA`) e chave primária UUID. As chaves de `Idempotency-Key` (18.2) ficam na própria linha da despesa, com restrição única no banco, e são liberadas quando a despesa é removida.
+
+### 18.5 Fluxo de caixa
+
+`GET /api/v1/financial/cash-flow?startDate=AAAA-MM-DD&endDate=AAAA-MM-DD`, somente `PROPRIETARIO`.
+
+- `startDate` e `endDate` são obrigatórios e válidos; `startDate` não pode ser posterior a `endDate`. Caso contrário, `400 VALIDATION_ERROR`. O período é inclusivo nas duas pontas (`startDate <= data <= endDate`).
+- **Entradas:** soma do `valor` das receitas, manuais e originadas por venda, cuja `data` (18.3) esteja no período.
+- **Despesas pagas:** soma do `valor` das despesas em `estado` `PAGA` cuja **`dataPagamento`** esteja no período. Despesas `PENDENTE` nunca entram, e a `data` da despesa não é usada (RN03).
+- **Saldo:** `entradas - despesasPagas` (RN04). Pode ser negativo. Período sem movimento retorna zeros.
+
+```json
+{
+  "startDate": "2026-12-01",
+  "endDate": "2026-12-31",
+  "entradas": 1500.00,
+  "despesasPagas": 320.50,
+  "saldo": 1179.50
+}
+```
+
+Resposta `200`. Este contrato não define limite máximo de tamanho do período.
+
+### 18.6 Relatórios
+
+`GET /api/v1/financial/reports?startDate=AAAA-MM-DD&endDate=AAAA-MM-DD&groupBy=DAY|MONTH`, somente `PROPRIETARIO`.
+
+- `startDate` e `endDate` seguem as regras e a inclusividade de 18.5. `groupBy` é obrigatório e deve ser `DAY` ou `MONTH` (em maiúsculas); outro valor retorna `400 VALIDATION_ERROR`.
+- Mesmo critério de datas do fluxo de caixa: receitas pela `data`, despesas somente pagas e pela `dataPagamento`. Os relatórios consideram só movimentações registradas (RN08).
+- Cada período agrupa o intervalo de `startDate` a `endDate` por dia (`periodo` `AAAA-MM-DD`) ou por mês de calendário (`periodo` `AAAA-MM`). Em `MONTH`, meses parciais nas pontas somam apenas os dias dentro do período pedido.
+- `periodos` lista somente períodos com alguma movimentação, em ordem crescente de `periodo`. `totais` cobre todo o intervalo e é igual à resposta do fluxo de caixa para o mesmo intervalo.
+
+```json
+{
+  "startDate": "2026-11-15",
+  "endDate": "2026-12-31",
+  "groupBy": "MONTH",
+  "periodos": [
+    { "periodo": "2026-11", "entradas": 700.00, "despesasPagas": 100.00, "saldo": 600.00 },
+    { "periodo": "2026-12", "entradas": 800.00, "despesasPagas": 220.50, "saldo": 579.50 }
+  ],
+  "totais": { "entradas": 1500.00, "despesasPagas": 320.50, "saldo": 1179.50 }
+}
+```
+
+Resposta `200`.
+
+### 18.7 Pontos deliberadamente não definidos
+
+Ficam para decisão futura, sem alterar este contrato:
+
+- Filtros e ordenações adicionais nas listagens, tamanho máximo do período de fluxo de caixa e relatórios, e relatórios além de totais (por categoria, por origem etc.).
+- Estorno de pagamento e outros estados de despesa.

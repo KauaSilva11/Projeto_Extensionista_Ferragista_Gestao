@@ -10,5 +10,15 @@ spring:
       ddl-auto: none
     open-in-view: false
 
+jwt:
+  secret: ${JWT_SECRET}
+
+sales:
+  clients:
+    stock-base-url: ${PRODUCT_STOCK_SERVICE_URL:http://localhost:8082}
+    financial-base-url: ${FINANCIAL_SERVICE_URL:http://localhost:8084}
+    connect-timeout-ms: ${INTERNAL_CALL_CONNECT_TIMEOUT_MS:2000}
+    read-timeout-ms: ${INTERNAL_CALL_READ_TIMEOUT_MS:5000}
+
 server:
   port: ${SALES_SERVER_PORT:8083}

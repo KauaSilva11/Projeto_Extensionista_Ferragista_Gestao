@@ -144,3 +144,5 @@ Este padrão será aplicado primeiro no Auth Service. O grupo revisará essa imp
 ## 8. Serviço piloto
 
 O Auth Service será usado primeiro para testar a estrutura, as configurações e as convenções propostas. Depois da revisão do grupo, o padrão aprovado será replicado nos demais serviços.
+
+O Auth Service já implementa cadastro e login com JWT. Os contratos, as regras, o padrão de erros, o JWT, a decisão de manter scripts SQL manuais (sem Flyway ou Liquibase, com `ddl-auto: none`) e o que os outros serviços devem reaproveitar estão nas seções 12 a 14 de `docs/arquitetura-servicos`.

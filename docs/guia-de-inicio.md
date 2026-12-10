@@ -93,7 +93,7 @@ Preencha `Artifact` e `Package name` conforme o serviço:
 
 O campo `Name` deve ser igual ao `Artifact`.
 
-Não adicione Spring Security na estrutura inicial do Auth: a issue #11 não inclui implementar login ou autorização nesta etapa.
+Não adicione Spring Security na estrutura inicial do Auth: a issue #11 não inclui implementar login ou autorização nesta etapa. Na implementação da #16, o Auth passou a usar apenas `spring-security-crypto` (BCrypt) e `nimbus-jose-jwt`, sem `spring-boot-starter-security`; ver `docs/arquitetura-servicos`, seções 12 a 14.
 
 ### 2. Colocar os arquivos no repositório
 

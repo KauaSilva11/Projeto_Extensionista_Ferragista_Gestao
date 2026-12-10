@@ -251,6 +251,9 @@ Rotas públicas expostas pelo Gateway em `/api/v1/auth/**`. Corpo e resposta em 
 |---|---|---|
 | Cadastrar usuário | `POST /api/v1/auth/register` | Ver seção 12.2 |
 | Entrar | `POST /api/v1/auth/login` | Não |
+| Listar funcionários ativos | `GET /api/v1/auth/users` | Proprietário |
+| Editar funcionário | `PUT /api/v1/auth/users/{id}` | Proprietário |
+| Remover acesso de funcionário | `DELETE /api/v1/auth/users/{id}` | Proprietário |
 
 **Requisição de cadastro**
 
@@ -274,7 +277,9 @@ Não existe campo de perfil. O perfil do novo usuário é sempre definido pelo s
 - **Demais cadastros:** exigem `Authorization: Bearer <token>` de um proprietário. O serviço confere no próprio banco que o proprietário do token existe e está ativo. O usuário criado é sempre `FUNCIONARIO`.
 - Sem token ou com token inválido ou expirado: `401`. Token de funcionário: `403`.
 - O banco garante no máximo um `PROPRIETARIO` (índice único parcial, script `002`). Isso evita dois proprietários caso dois primeiros cadastros cheguem ao mesmo tempo.
-- Este MVP não tem rota para listar, editar, ativar ou desativar usuários, nem para criar outro proprietário.
+- Decisão do responsável registrada em 2026-12-10: o proprietário pode listar funcionários ativos, editar nome/e-mail e remover acesso. Não pode editar/remover o próprio proprietário, alterar o perfil de um funcionário nem redefinir sua senha por essas rotas.
+- `GET /users` retorna somente contas ativas, em ordem alfabética, sem credenciais. `PUT /users/{id}` recebe `{ "name", "email" }`, normaliza e-mail e responde com o cadastro atualizado. `DELETE /users/{id}` inativa o funcionário (não apaga a linha), responde `204` e pode ser repetido; um funcionário inativo não pode entrar e não aparece na listagem.
+- As rotas de gestão exigem um proprietário ativo e JWT válido. Funcionário ou chamada sem autenticação retorna `403` ou `401`, respectivamente. Funcionário inexistente/inativo em `PUT` retorna `404 USER_NOT_FOUND`; conflito de e-mail retorna `409 EMAIL_ALREADY_EXISTS`. Em `DELETE`, um funcionário já inativo também responde `204`.
 - Risco conhecido: com o banco vazio, qualquer chamada ao endpoint cria o proprietário. Crie o proprietário logo após preparar um ambiente novo.
 
 ### 12.3 E-mail e senha
@@ -294,7 +299,7 @@ Não existe campo de perfil. O perfil do novo usuário é sempre definido pelo s
 
 Orientação para os demais serviços: validar o token com a mesma `JWT_SECRET`, aceitar somente HS256, rejeitar token expirado ou com assinatura inválida e usar `sub` e `role` para autorização. Cada serviço aplica as próprias permissões, conforme a seção 4. O Auth não oferece rota de validação de token.
 
-Limitação do MVP: o token continua válido até expirar, mesmo que o usuário seja desativado depois. Hoje não existe função de desativar usuários; essa decisão precisa ser tomada antes de criá-la.
+Limitação do MVP: um token emitido antes da inativação continua válido nos demais serviços até expirar (padrão: 60 minutos); a inativação impede novos logins, mas não revoga tokens em circulação.
 
 ### 12.5 Erros HTTP observados no Auth
 
@@ -306,6 +311,8 @@ Todas as respostas de erro usam os campos `timestamp`, `status`, `code`, `messag
 | Falta de token, token inválido/expirado ou usuário do token inativo | 401 | `UNAUTHORIZED` |
 | Credenciais inválidas ou usuário inativo no login | 401 | `INVALID_CREDENTIALS` |
 | Funcionário tentando cadastrar usuário | 403 | `FORBIDDEN` |
+| Funcionário tentando gerir usuários | 403 | `FORBIDDEN` |
+| Funcionário alvo inexistente/inativo em edição | 404 | `USER_NOT_FOUND` |
 | E-mail já cadastrado | 409 | `EMAIL_ALREADY_EXISTS` |
 | Outros erros do Spring (rota inexistente, método ou tipo de conteúdo não aceito) | conforme o erro | `HTTP_ERROR` |
 | Erro inesperado | 500 | `INTERNAL_ERROR` |

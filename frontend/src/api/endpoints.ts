@@ -17,6 +17,7 @@ import type {
   SaleCreated,
   SaleItemInput,
   StockItem,
+  UpdateUserInput,
 } from './types.ts'
 
 /**
@@ -34,6 +35,10 @@ export function createApi(http: HttpClient) {
           body: request,
           auth: options.authenticated,
         }),
+      listUsers: () => http.request<RegisteredUser[]>('GET', '/api/v1/auth/users'),
+      updateUser: (id: string, input: UpdateUserInput) =>
+        http.request<RegisteredUser>('PUT', `/api/v1/auth/users/${id}`, { body: input }),
+      removeUser: (id: string) => http.request<void>('DELETE', `/api/v1/auth/users/${id}`),
     },
 
     products: {

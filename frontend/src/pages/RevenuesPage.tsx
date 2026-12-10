@@ -8,6 +8,7 @@ import { formatInstant, formatIsoDate } from '../lib/dates.ts'
 import { IdempotencyKeyHolder } from '../lib/idempotency.ts'
 import { emptyLedgerValues, ledgerValuesFrom } from '../lib/ledger.ts'
 import { formatMoney } from '../lib/money.ts'
+import { hrefs } from '../lib/router.ts'
 
 const PAGE_SIZE = 20
 
@@ -113,7 +114,13 @@ export function RevenuesPage() {
                         {revenue.origem === 'VENDA' ? 'Venda' : 'Manual'}
                       </Badge>
                     </td>
-                    <td>{revenue.descricao ?? <span className="muted">Venda {revenue.saleId?.slice(0, 8)}</span>}</td>
+                    <td>
+                      {revenue.origem === 'VENDA' && revenue.saleId ? (
+                        <a href={hrefs.saleDetail(revenue.saleId)}>
+                          {revenue.descricao ?? `Venda ${revenue.saleId.slice(0, 8)}`}
+                        </a>
+                      ) : revenue.descricao}
+                    </td>
                     <td className="num">{formatMoney(revenue.valor)}</td>
                     <td>{formatInstant(revenue.createdAt)}</td>
                     <td className="actions">
@@ -126,6 +133,8 @@ export function RevenuesPage() {
                             Remover
                           </button>
                         </>
+                      ) : revenue.saleId ? (
+                        <a className="button secondary" href={hrefs.saleDetail(revenue.saleId)}>Ver itens da venda</a>
                       ) : (
                         <span className="muted">Somente leitura</span>
                       )}

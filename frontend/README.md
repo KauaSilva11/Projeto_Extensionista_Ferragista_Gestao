@@ -9,12 +9,12 @@ Contratos usados: `docs/arquitetura-servicos`, seções 6, 11, 12, 15, 16, 17 e 
 | Tela | Perfis | O que faz | API (via Gateway) |
 |---|---|---|---|
 | Entrar / Primeiro acesso | todos | Login com e-mail e senha. “Primeiro acesso” cadastra o proprietário e entra (só funciona enquanto não existe nenhum usuário). | `POST /api/v1/auth/login`, `POST /api/v1/auth/register` |
-| Usuários | proprietário | Cadastra funcionários (perfil `FUNCIONARIO`). O Auth não oferece listar, editar nem desativar usuários. | `POST /api/v1/auth/register` (com token) |
+| Usuários | proprietário | Cadastra funcionários, lista contas ativas, edita nome/e-mail e remove acesso (inativa a conta). | `POST /api/v1/auth/register`, `GET /api/v1/auth/users`, `PUT /api/v1/auth/users/{id}`, `DELETE /api/v1/auth/users/{id}` |
 | Produtos | ambos | Lista com busca, cadastra, edita (nome e preço) e remove. | `GET/POST /api/v1/products`, `PUT/DELETE /api/v1/products/{id}` |
 | Estoque | ambos | Lista e define a quantidade disponível. | `GET /api/v1/stock`, `PUT /api/v1/stock/{productId}` |
 | Nova venda | ambos | Escolhe produtos e quantidades (sem preço); mostra total, itens e erros (estoque insuficiente com os itens, produto inexistente, resultado não confirmado com `saleId` e estado). | `POST /api/v1/sales` |
 | Vendas | ambos | Lista paginada (mais recentes primeiro) e detalhe. Preço e total em branco enquanto a baixa não foi confirmada. | `GET /api/v1/sales`, `GET /api/v1/sales/{saleId}` |
-| Receitas | ambos | Lista unificada (manuais e de venda), cria, edita e remove receitas manuais. Receita de venda é somente leitura. | `GET/POST /api/v1/financial/revenues`, `PUT/DELETE /api/v1/financial/revenues/{id}` |
+| Receitas | ambos | Lista unificada (manuais e de venda), cria, edita e remove receitas manuais. Uma receita de venda abre o detalhe da venda e seus itens; permanece somente leitura. | `GET/POST /api/v1/financial/revenues`, `PUT/DELETE /api/v1/financial/revenues/{id}`, `GET /api/v1/sales/{saleId}` |
 | Despesas | ambos | Lista, cria (nasce pendente), edita, remove e registra pagamento. | `GET/POST /api/v1/financial/expenses`, `PUT/DELETE /api/v1/financial/expenses/{id}`, `POST /api/v1/financial/expenses/{id}/payment` |
 | Fluxo de caixa | proprietário | Entradas, despesas pagas e saldo de um período inclusivo. | `GET /api/v1/financial/cash-flow` |
 | Relatórios | proprietário | Totais por dia ou mês, mais totais gerais. | `GET /api/v1/financial/reports` |
@@ -84,7 +84,7 @@ Os testes usam o executor nativo do Node (`node --test`) sobre arquivos `*.test.
 ## Lacunas conhecidas
 
 - Gateway sem CORS (ver acima): em produção, frontend e Gateway precisam compartilhar a origem ou o Gateway precisa liberar a origem do frontend.
-- O Auth não tem listagem, edição nem desativação de usuários, nem renovação de token; a tela de Usuários só cadastra funcionários.
+- Remover acesso inativa o funcionário e impede novos logins. Tokens já emitidos continuam válidos nos serviços até expirarem (padrão de 60 minutos). A tela não altera senhas nem perfis.
 - O frontend não mostra o catálogo de produtos removidos: em vendas antigas, um produto removido aparece pelo identificador.
 - Não há rota para consultar ou tratar vendas em `PENDENTE_RECONCILIACAO`; a reconciliação é manual, fora da interface.
 - Fluxos de negócio ainda não percorridos de ponta a ponta no navegador real; não há testes automatizados de componentes ou E2E.

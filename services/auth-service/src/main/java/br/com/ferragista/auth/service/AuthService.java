@@ -1,6 +1,8 @@
 package br.com.ferragista.auth.service;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.UUID;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -11,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import br.com.ferragista.auth.dto.LoginRequest;
 import br.com.ferragista.auth.dto.RegisterRequest;
 import br.com.ferragista.auth.dto.TokenResponse;
+import br.com.ferragista.auth.dto.UpdateUserRequest;
 import br.com.ferragista.auth.dto.UserResponse;
 import br.com.ferragista.auth.entity.User;
 import br.com.ferragista.auth.entity.UserRole;
@@ -77,6 +80,50 @@ public class AuthService {
 			throw invalidCredentials();
 		}
 		return TokenResponse.bearer(jwtService.generateToken(user));
+	}
+
+	@Transactional(readOnly = true)
+	public List<UserResponse> listEmployees(String authorizationHeader) {
+		requireOwner(authorizationHeader);
+		return userRepository.findAllByRoleAndActiveTrueOrderByNameAsc(UserRole.FUNCIONARIO).stream()
+				.map(UserResponse::from).toList();
+	}
+
+	@Transactional
+	public UserResponse updateEmployee(UUID id, UpdateUserRequest request, String authorizationHeader) {
+		requireOwner(authorizationHeader);
+		User employee = findActiveEmployee(id);
+		String email = User.normalizeEmail(request.email());
+		if (userRepository.existsByEmailAndIdNot(email, id)) {
+			throw emailAlreadyExists();
+		}
+		employee.setName(request.name());
+		employee.setEmail(email);
+		try {
+			return UserResponse.from(userRepository.saveAndFlush(employee));
+		}
+		catch (DataIntegrityViolationException ex) {
+			throw emailAlreadyExists();
+		}
+	}
+
+	@Transactional
+	public void deactivateEmployee(UUID id, String authorizationHeader) {
+		requireOwner(authorizationHeader);
+		User employee = userRepository.findById(id)
+				.filter(user -> user.getRole() == UserRole.FUNCIONARIO)
+				.orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "Funcionário não encontrado."));
+		employee.setActive(false);
+		userRepository.saveAndFlush(employee);
+	}
+
+	private User findActiveEmployee(UUID id) {
+		User user = userRepository.findById(id).filter(User::isActive)
+				.orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "Funcionário não encontrado."));
+		if (user.getRole() != UserRole.FUNCIONARIO) {
+			throw new ApiException(HttpStatus.NOT_FOUND, "USER_NOT_FOUND", "Funcionário não encontrado.");
+		}
+		return user;
 	}
 
 	private void requireOwner(String authorizationHeader) {

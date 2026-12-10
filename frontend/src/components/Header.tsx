@@ -6,13 +6,13 @@ import { NAV_ITEMS } from './navItems.ts'
 const icons: Record<string, string> = {
   [hrefs.home]: 'dashboard.svg',
   [hrefs.products]: 'package.svg',
-  [hrefs.stock]: 'package.svg',
+  [hrefs.stock]: 'warehouse.svg',
   [hrefs.sales]: 'cart.svg',
-  [hrefs.revenues]: 'finance.svg',
-  [hrefs.expenses]: 'finance.svg',
+  [hrefs.revenues]: 'coins.svg',
+  [hrefs.expenses]: 'receipt.svg',
   [hrefs.cashFlow]: 'finance.svg',
-  [hrefs.reports]: 'finance.svg',
-  [hrefs.users]: 'avatar.svg',
+  [hrefs.reports]: 'report.svg',
+  [hrefs.users]: 'users.svg',
   [hrefs.settings]: 'settings.svg',
 }
 

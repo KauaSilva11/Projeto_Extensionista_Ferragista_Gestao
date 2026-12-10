@@ -5,13 +5,13 @@ import { canAccess } from '../lib/permissions.ts'
 
 const moduleDetails: Record<string, { description: string; icon: string; action: string }> = {
   '#/produtos': { description: 'Cadastre produtos e mantenha nomes e preços atualizados.', icon: 'package.svg', action: 'Abrir produtos' },
-  '#/estoque': { description: 'Consulte as quantidades disponíveis e atualize o estoque.', icon: 'package.svg', action: 'Ver estoque' },
+  '#/estoque': { description: 'Consulte as quantidades disponíveis e atualize o estoque.', icon: 'warehouse.svg', action: 'Ver estoque' },
   '#/vendas': { description: 'Registre vendas e confira os detalhes e os resultados.', icon: 'cart.svg', action: 'Acessar vendas' },
-  '#/receitas': { description: 'Consulte receitas de venda e registre receitas manuais.', icon: 'finance.svg', action: 'Ver receitas' },
-  '#/despesas': { description: 'Registre despesas e acompanhe os pagamentos.', icon: 'finance.svg', action: 'Acessar despesas' },
+  '#/receitas': { description: 'Consulte receitas de venda e registre receitas manuais.', icon: 'coins.svg', action: 'Ver receitas' },
+  '#/despesas': { description: 'Registre despesas e acompanhe os pagamentos.', icon: 'receipt.svg', action: 'Acessar despesas' },
   '#/fluxo-de-caixa': { description: 'Acompanhe entradas, despesas pagas e saldo por período.', icon: 'finance.svg', action: 'Abrir fluxo de caixa' },
-  '#/relatorios': { description: 'Consulte os totais financeiros agrupados por período.', icon: 'dashboard.svg', action: 'Ver relatórios' },
-  '#/usuarios': { description: 'Cadastre funcionários para acessar o sistema.', icon: 'avatar.svg', action: 'Gerenciar acessos' },
+  '#/relatorios': { description: 'Consulte os totais financeiros agrupados por período.', icon: 'report.svg', action: 'Ver relatórios' },
+  '#/usuarios': { description: 'Cadastre funcionários e gerencie quem acessa o sistema.', icon: 'users.svg', action: 'Gerenciar acessos' },
 }
 
 /** Início: atalhos para as áreas que o perfil do usuário pode usar. */

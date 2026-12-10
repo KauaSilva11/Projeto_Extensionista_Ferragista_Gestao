@@ -31,6 +31,11 @@ export interface RegisteredUser {
   createdAt: string
 }
 
+export interface UpdateUserInput {
+  name: string
+  email: string
+}
+
 // Product/Stock (README do serviço)
 export interface Product {
   id: string

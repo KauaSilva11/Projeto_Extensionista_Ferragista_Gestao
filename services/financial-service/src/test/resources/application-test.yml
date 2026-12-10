@@ -1,3 +1,6 @@
+jwt:
+  secret: chave-somente-para-testes-0123456789-abcdef
+
 spring:
   datasource:
     username: test

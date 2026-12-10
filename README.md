@@ -2,7 +2,7 @@
 
 Sistema web para apoiar a gestão de produtos, estoque, vendas e finanças da Ferragista Mundial.
 
-**Status:** requisitos e regras de negócio consolidados; arquitetura aprovada pelo grupo. O repositório contém a infraestrutura inicial do banco e o scaffold padrão do frontend. Os serviços backend ainda não têm implementação.
+**Status:** arquitetura aprovada pelo grupo. O MVP inclui os serviços Auth, Product/Stock, Sales e Financial, API Gateway e frontend. A pilha de demonstração em um computador iniciou localmente pelo Docker Compose; a interface, as migrações e as rotas do Gateway tiveram verificações básicas.
 
 ## Escopo do MVP
 
@@ -22,12 +22,17 @@ Consulte `docs/requisitos.md`, `docs/regras-de-negocio.md` e `docs/arquitetura-s
 - Banco: PostgreSQL, em uma instância com quatro bancos lógicos.
 - Integração: APIs REST com JSON; autenticação JWT.
 
+## Executar a demonstração
+
+Consulte [`infrastructure/demo/README.md`](infrastructure/demo/README.md) para preparar o `.env`, iniciar a aplicação com Docker Compose e abrir o sistema em `http://localhost:8090`. A demonstração usa uma base PostgreSQL própria e não compartilha o volume de `infrastructure/postgres/`. Na primeira utilização, crie o proprietário pela opção **Primeiro acesso**.
+
 ## Estado do repositório
 
-- `infrastructure/postgres/`: Docker Compose, exemplo de configuração e script para criar os quatro bancos lógicos.
-- `frontend/`: scaffold inicial do React/Vite, ainda sem as telas do sistema.
-- `services/`: cada serviço possui sua estrutura inicial. O `auth-service` já implementa cadastro e login com JWT, e o `product-stock-service` implementa produtos, estoque, baixa de venda e compensação; os demais serviços ainda não têm endpoints nem regras. Os scripts SQL de cada serviço ficam em `services/<serviço>/db/` e são aplicados manualmente (ver `docs/arquitetura-servicos`, seção 13).
-- `services/api-gateway/`: estrutura inicial do API Gateway (Spring Cloud Gateway), com roteamento configurável para os quatro serviços; ver o README da pasta para compilar e iniciar. Não há autenticação nem regras de negócio no Gateway.
+- `infrastructure/postgres/`: configuração Compose de desenvolvimento do PostgreSQL.
+- `infrastructure/demo/`: configuração Compose para a apresentação em um computador, com frontend servido na mesma origem, Gateway e serviços em redes separadas e migrações aplicadas na base exclusiva da demonstração.
+- `frontend/`: interface React/TypeScript com os fluxos do MVP; consulte o README da pasta para os detalhes e as limitações conhecidas.
+- `services/`: Auth com cadastro/login JWT; Product/Stock com catálogo, estoque e operações de venda; Sales com coordenação de vendas; Financial com receitas, despesas, pagamentos, fluxo de caixa e relatórios. Cada serviço mantém seu banco lógico; os scripts SQL ficam em `services/<serviço>/db/`.
+- `services/api-gateway/`: API Gateway Spring Cloud Gateway que encaminha as rotas públicas para os quatro serviços. A interface não chama os serviços diretamente.
 
 ## Colaboração
 

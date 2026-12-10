@@ -1,0 +1,154 @@
+name: ferragista-demo
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?Copie .env.example para .env e configure POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Configure POSTGRES_PASSWORD no arquivo .env}
+      POSTGRES_DB: postgres
+    volumes:
+      - demo_postgres_data:/var/lib/postgresql/data
+      - ../postgres/init/01-create-databases.sql:/docker-entrypoint-initdb.d/01-create-databases.sql:ro
+      - ./init/apply-migrations.sh:/docker-entrypoint-initdb.d/02-apply-migrations.sh:ro
+      - ../../services/auth-service/db:/migrations/auth:ro
+      - ../../services/product-stock-service/db:/migrations/product-stock:ro
+      - ../../services/sales-service/db:/migrations/sales:ro
+      - ../../services/financial-service/db:/migrations/financial:ro
+    networks:
+      - backend
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  auth-service:
+    build:
+      context: ../..
+      dockerfile: infrastructure/demo/Dockerfile.java
+      args:
+        SERVICE_DIR: services/auth-service
+    restart: unless-stopped
+    environment:
+      AUTH_DB_HOST: postgres
+      AUTH_DB_PORT: 5432
+      AUTH_DB_NAME: ferragista_auth
+      AUTH_DB_USERNAME: ${POSTGRES_USER:?Configure POSTGRES_USER}
+      AUTH_DB_PASSWORD: ${POSTGRES_PASSWORD:?Configure POSTGRES_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?Configure JWT_SECRET}
+      AUTH_SERVER_PORT: 8081
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+
+  product-stock-service:
+    build:
+      context: ../..
+      dockerfile: infrastructure/demo/Dockerfile.java
+      args:
+        SERVICE_DIR: services/product-stock-service
+    restart: unless-stopped
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/ferragista_estoque
+      DB_USERNAME: ${POSTGRES_USER:?Configure POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Configure POSTGRES_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?Configure JWT_SECRET}
+      PRODUCT_STOCK_SERVER_PORT: 8082
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+
+  sales-service:
+    build:
+      context: ../..
+      dockerfile: infrastructure/demo/Dockerfile.java
+      args:
+        SERVICE_DIR: services/sales-service
+    restart: unless-stopped
+    environment:
+      SALES_DB_HOST: postgres
+      SALES_DB_PORT: 5432
+      SALES_DB_NAME: ferragista_vendas
+      SALES_DB_USERNAME: ${POSTGRES_USER:?Configure POSTGRES_USER}
+      SALES_DB_PASSWORD: ${POSTGRES_PASSWORD:?Configure POSTGRES_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?Configure JWT_SECRET}
+      SALES_SERVER_PORT: 8083
+      PRODUCT_STOCK_SERVICE_URL: http://product-stock-service:8082
+      FINANCIAL_SERVICE_URL: http://financial-service:8084
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+
+  financial-service:
+    build:
+      context: ../..
+      dockerfile: infrastructure/demo/Dockerfile.java
+      args:
+        SERVICE_DIR: services/financial-service
+    restart: unless-stopped
+    environment:
+      FINANCIAL_DB_HOST: postgres
+      FINANCIAL_DB_PORT: 5432
+      FINANCIAL_DB_NAME: ferragista_financeiro
+      FINANCIAL_DB_USERNAME: ${POSTGRES_USER:?Configure POSTGRES_USER}
+      FINANCIAL_DB_PASSWORD: ${POSTGRES_PASSWORD:?Configure POSTGRES_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?Configure JWT_SECRET}
+      FINANCIAL_SERVER_PORT: 8084
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+
+  api-gateway:
+    build:
+      context: ../..
+      dockerfile: infrastructure/demo/Dockerfile.java
+      args:
+        SERVICE_DIR: services/api-gateway
+    restart: unless-stopped
+    environment:
+      SERVER_PORT: 8080
+      AUTH_SERVICE_URL: http://auth-service:8081
+      PRODUCT_STOCK_SERVICE_URL: http://product-stock-service:8082
+      SALES_SERVICE_URL: http://sales-service:8083
+      FINANCIAL_SERVICE_URL: http://financial-service:8084
+    depends_on:
+      - auth-service
+      - product-stock-service
+      - sales-service
+      - financial-service
+    networks:
+      - edge
+      - backend
+
+  frontend:
+    build:
+      context: ../..
+      dockerfile: infrastructure/demo/Dockerfile.frontend
+    restart: unless-stopped
+    ports:
+      - "${DEMO_HOST:-127.0.0.1}:${DEMO_PORT:-8090}:80"
+    depends_on:
+      - api-gateway
+    networks:
+      - edge
+
+networks:
+  edge:
+    driver: bridge
+  backend:
+    driver: bridge
+    internal: true
+
+volumes:
+  demo_postgres_data:
